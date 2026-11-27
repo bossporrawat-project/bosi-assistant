@@ -536,7 +536,7 @@
       isSpeaking: false,
       chatHistory: [],
       emotion: 'idle',
-      passengerName: localStorage.getItem('bosi_name') || 'คุณธนัท',
+      passengerName: localStorage.getItem('bosi_name') || 'คุณ',
       parcelInstruction: localStorage.getItem('bosi_parcel') || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ ขอบคุณครับ',
       geminiApiKey: localStorage.getItem('bosi_gemini_key') || '',
       seatPreference: localStorage.getItem('bosi_seat_pref') || 'aisle',
@@ -652,7 +652,7 @@
             : 'Backend เชื่อมต่อแล้ว ✓';
           const full = await apiFetch('/api/state');
           if (full) {
-            if (full.preferences?.user_name) state.passengerName = full.preferences.user_name;
+            if (full.preferences?.user_name && full.preferences.user_name !== 'คุณ' && !localStorage.getItem('bosi_name')) state.passengerName = full.preferences.user_name;
             if (full.preferences?.seat_preference) state.seatPreference = full.preferences.seat_preference;
             if (full.preferences?.parcel_instruction) state.parcelInstruction = full.preferences.parcel_instruction;
             if (Array.isArray(full.memories)) state.memories = full.memories;
@@ -801,7 +801,17 @@
       if (!("speechSynthesis" in window)) { state.isSpeaking = false; return; }
       await new Promise((resolve) => {
         try {
-          const clean = text.replace(/[*_`#✈️🏨🍣🏠🔔❤️📅🧠✅❌💡🪴]/g, "");
+          const clean = text
+            .replace(/[*_`#•✈️🏨🍣🏠🔔❤️📅🧠✅❌💡🪴🍜🎬🛒🎵🔴🔵🟦🧡💙🔍]/g, " ")
+            .replace(/฿\s*([\d,]+)/g, "$1 บาท")
+            .replace(/(\d+)\s*°C/g, "$1 องศา")
+            .replace(/→/g, " ไป ")
+            .replace(/\bBosi\b/gi, "โบซี่")
+            .replace(/\bYouTube\b/gi, "ยูทูป")
+            .replace(/\bNetflix\b/gi, "เน็ตฟลิกซ์")
+            .replace(/\bSpotify\b/gi, "สปอติฟาย")
+            .replace(/\bShopee\b/gi, "ช้อปปี้")
+            .replace(/\bLazada\b/gi, "ลาซาด้า");
           const utter = new SpeechSynthesisUtterance(clean);
           utter.lang = "th-TH";
           utter.rate = 1.05;
@@ -1052,10 +1062,20 @@
               <button type="button" onclick="cancelPendingBooking()" class="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">ยกเลิก</button>
             </div>
           </div>
+          ${b.liveLinks ? `
+          <div class="rounded-xl border border-[var(--primary)] bg-[var(--card)] p-3.5 space-y-2">
+            <div class="text-xs font-semibold">🔍 ค้นหาและจองตั๋วจริงทันที (${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} • ${escapeHtml(b.date)})</div>
+            <div class="flex flex-wrap gap-2">
+              <a href="${escapeHtml(b.liveLinks.googleFlights)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">✈️ Google Flights (ราคาจริง) ↗</a>
+              <a href="${escapeHtml(b.liveLinks.skyscanner)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85">🌐 Skyscanner ↗</a>
+              <a href="${escapeHtml(b.liveLinks.tripcom)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85">🛫 Trip.com ↗</a>
+              <a href="${escapeHtml(b.liveLinks.traveloka)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85">💙 Traveloka ↗</a>
+            </div>
+          </div>` : ""}
           <div class="space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold">เปรียบเทียบเที่ยวบิน: BKK → ${b.destCode} (${b.date})</span>
-              <span class="text-[var(--muted-foreground)]">พบ 6 เที่ยวบิน</span>
+              <span class="font-semibold">สายการบินหลักในเส้นทาง: ${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} (${escapeHtml(b.date)})</span>
+              <span class="text-[var(--muted-foreground)]">ราคาประมาณการ</span>
             </div>
             <div class="space-y-2">${flightsHtml}</div>
           </div>
@@ -1167,6 +1187,16 @@
               <button type="button" onclick="cancelPendingBooking()" class="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">ยกเลิก</button>
             </div>
           </div>
+          ${b.liveLinks ? `
+          <div class="rounded-xl border border-[var(--primary)] bg-[var(--card)] p-3.5 space-y-2">
+            <div class="text-xs font-semibold">🏨 เปิดเช็กราคาและจองที่พักจริงใน ${escapeHtml(b.city)} (${escapeHtml(b.date)})</div>
+            <div class="flex flex-wrap gap-2">
+              <a href="${escapeHtml(b.liveLinks.agoda)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">🏨 Agoda (ราคาจริง) ↗</a>
+              <a href="${escapeHtml(b.liveLinks.booking)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85">🛏️ Booking.com ↗</a>
+              <a href="${escapeHtml(b.liveLinks.tripcom)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85">🌐 Trip.com ↗</a>
+              <a href="${escapeHtml(b.liveLinks.googleHotels)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85">🗺️ Google Hotels ↗</a>
+            </div>
+          </div>` : ""}
           <div class="space-y-2">${cards}</div>
         </div>
       `;
@@ -1216,10 +1246,16 @@
               <div class="text-xs text-[var(--muted-foreground)]">${state.pendingBooking.date} • ${guests} ท่าน • โต๊ะโซนเงียบ (ไม่มีค่ามัดจำ)</div>
             </div>
             <div class="flex gap-2">
-              <button type="button" onclick="confirmPendingBooking()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">✅ ยืนยันจองโต๊ะ</button>
+              <button type="button" onclick="confirmPendingBooking()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">✅ บันทึกลงปฏิทิน</button>
               <button type="button" onclick="cancelPendingBooking()" class="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">ยกเลิก</button>
             </div>
           </div>
+          ${state.pendingBooking.liveLinks ? `
+          <div class="flex flex-wrap gap-2 pt-2 border-t border-[var(--card-border)]">
+            <a href="${escapeHtml(state.pendingBooking.liveLinks.maps)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] border border-[var(--border)]">📍 เปิด Google Maps / โทรจอง ↗</a>
+            <a href="${escapeHtml(state.pendingBooking.liveLinks.hungryhub)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🍽️ Hungry Hub ↗</a>
+            <a href="${escapeHtml(state.pendingBooking.liveLinks.wongnai)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">⭐ Wongnai ↗</a>
+          </div>` : ""}
         </div>
       `;
       el.browserStateTag.textContent = 'รออนุมัติ';
@@ -1600,6 +1636,7 @@
             <div class="text-xs"><span class="text-[var(--muted-foreground)]">เมนูเด็ด:</span> <strong>${escapeHtml(item.menu || "")}</strong></div>
             <div class="flex flex-wrap gap-2 pt-1">
               <a href="${escapeHtml(item.mapsUrl || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">📍 เปิดแผนที่</a>
+              ${item.wongnaiUrl ? `<a href="${escapeHtml(item.wongnaiUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">⭐ Wongnai</a>` : ""}
               <a href="${escapeHtml(item.deliveryUrl || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">🛵 สั่งเดลิเวอรี</a>
               <button type="button" onclick="handleUserMessage('จองโต๊ะร้าน ${escapeHtml(item.name).replace(/'/g, "")} 2 ที่')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">🪑 ให้ Bosi จองโต๊ะ</button>
             </div>
@@ -1784,7 +1821,8 @@
             body: JSON.stringify({
               message: text,
               history: state.chatHistory.slice(-10),
-              gemini_api_key: state.geminiApiKey || null
+              gemini_api_key: state.geminiApiKey || null,
+              user_name: state.passengerName || null
             })
           });
           if (res) {
@@ -1801,6 +1839,11 @@
               state.pendingBooking = null;
               state.calendarEvents.unshift(res.booking);
               renderCalendar();
+            }
+            if (res.userName) {
+              state.passengerName = res.userName;
+              localStorage.setItem("bosi_name", res.userName);
+              addTrace(`อัปเดตชื่อผู้ใช้เป็น: ${res.userName}`);
             }
             if (res.action === "lifestyle" && res.lifestyle) {
               renderLifestyle(res.lifestyle);
@@ -2124,7 +2167,7 @@
       });
     }
     el.saveSettingsBtn.addEventListener('click', async () => {
-      state.passengerName = el.passengerNameInput.value.trim() || 'คุณธนัท';
+      state.passengerName = el.passengerNameInput.value.trim() || 'คุณ';
       state.parcelInstruction = el.parcelDropInput.value.trim() || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ';
       state.backendUrl = el.backendUrlInput.value.trim();
       state.geminiApiKey = el.geminiKeyInput.value.trim();

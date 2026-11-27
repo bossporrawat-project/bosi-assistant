@@ -31,7 +31,7 @@ _load_dotenv(BASE_DIR / ".env")
 @dataclass
 class Settings:
     assistant_name: str = os.getenv("BOSI_NAME", "Bosi")
-    default_user_name: str = os.getenv("BOSI_USER_NAME", "คุณธนัท")
+    default_user_name: str = os.getenv("BOSI_USER_NAME", "คุณ")
     db_path: Path = Path(os.getenv("BOSI_DB_PATH", str(DATA_DIR / "bosi.db")))
 
     # Free LLM options: Gemini Free Tier or local Ollama

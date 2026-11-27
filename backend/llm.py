@@ -244,11 +244,28 @@ class BosiBrain:
         raw_text: str,
         history: list[dict[str, str]] | None = None,
         gemini_api_key: str | None = None,
+        user_name_override: str | None = None,
     ) -> dict[str, Any]:
         text = raw_text.strip()
         lower = text.lower()
+        if user_name_override and user_name_override.strip():
+            self.store.set_preference("user_name", user_name_override.strip())
         prefs = self.store.get_preferences()
         user_name = prefs.get("user_name", settings.default_user_name)
+
+        # 0. Learn / Change User's Name from chat or voice (e.g., "ฉันชื่อบอส", "เรียกฉันว่าพี่บอส")
+        m_name = re.search(r"(?:ฉันชื่อ|ผมชื่อ|หนูชื่อ|เราชื่อ|เรียกฉันว่า|เรียกผมว่า|เรียกเราว่า|เปลี่ยนชื่อ(?:ฉัน|ผม|ผู้ใช้)?เป็น|my name is)\s*([ก-๙a-zA-Z0-9_\-\s]{1,25})", text, re.I)
+        if m_name:
+            new_name = re.sub(r"(นะ|นะครับ|นะคะ|ครับ|ค่ะ)$", "", m_name.group(1)).strip()
+            if new_name:
+                self.store.set_preference("user_name", new_name)
+                self.last_emotion = "happy"
+                return {
+                    "reply": f"ยินดีที่ได้รู้จักครับ **{new_name}**! ต่อไป Bosi จะจำและเรียกชื่อว่า **{new_name}** นะครับ",
+                    "emotion": "happy",
+                    "action": "name_updated",
+                    "userName": new_name,
+                }
 
         # 1. Approval or cancellation of pending booking
         if self.agent.pending_booking:
@@ -256,7 +273,7 @@ class BosiBrain:
                 confirmed = self.agent.approve_pending()
                 self.last_emotion = "happy"
                 reply = (
-                    f"เรียบร้อยครับ! ยืนยันการจอง **{confirmed['title']}** แล้ว (รหัส {confirmed['refCode']})\n"
+                    f"เรียบร้อยครับ! บันทึกรายการ **{confirmed['title']}** ลงปฏิทินแล้ว (รหัส {confirmed['refCode']})\n"
                     f"• เพิ่มลงปฏิทินเรียบร้อยครับ"
                     + (f"\n• ออก Boarding Pass ที่นั่ง {confirmed['seat']} พร้อมพิมพ์แล้ว" if confirmed.get("seat") else "")
                 )
@@ -292,39 +309,35 @@ class BosiBrain:
                 "memories": self.store.list_memories(),
             }
 
-        # 3. Flight Booking
+        # 3. Flight Booking (Real Routes + Pre-filled Live Search Links)
         if any(k in lower for k in ["จองตั๋ว", "ตั๋วเครื่องบิน", "เที่ยวบิน", "flight", "บินไป"]):
             draft = await self.agent.search_flights(text)
             self.last_emotion = "idle"
             reply = (
-                f"เจอเที่ยวบินคุ้มสุดแล้วครับ!\n"
-                f"• {draft['airline']} ({draft['flightNo']}) บินตรง ออก {draft['depart']} น. ({draft['date']})\n"
-                f"• Bosi ล็อกที่นั่ง {draft['seat']} ({draft['seatLabelTh']}) ไว้ให้แล้วครับ — "
-                f"ที่นั่งตรงกลางถูกกว่า ฿{draft['middleSeatDiscount']} แต่ผมจำได้ว่าคุณไม่ชอบนั่งตรงกลาง\n"
-                f"• ยอดรวม ฿{draft['price']:,} — จะให้กด \"จองเลย\" มั้ยครับ?"
+                f"ค้นหาเที่ยวบินจริงเส้นทาง **{draft['originCode']} → {draft['destCode']} ({draft['destCity']})** วันเดินทาง **{draft['date']}** ให้แล้วครับ!\n"
+                f"• สายการบินหลักในเส้นทางนี้: {draft['airline']} (ราคาประมาณการเริ่มต้น ฿{draft['price']:,})\n"
+                f"• Bosi เตรียมลิงก์ค้นหาราคาจริงบน **Google Flights / Skyscanner / Trip.com / Traveloka** แบบกรอกเส้นทางและวันที่ให้ครบแล้ว กดเปิดจองจริงทางฝั่งขวาได้เลย\n"
+                f"• และล็อกที่นั่งจำลอง **{draft['seat']} ({draft['seatLabelTh']})** ไว้ให้ — พิมพ์ \"จองเลย\" เพื่อบันทึกลงปฏิทิน Bosi ได้ครับ"
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
-        # 4. Hotel Booking
+        # 4. Hotel Booking (Any City + Pre-filled Agoda/Booking.com Links)
         if any(k in lower for k in ["จองโรงแรม", "หาโรงแรม", "จองที่พัก", "hotel"]):
             draft = await self.agent.search_hotels(text)
             self.last_emotion = "idle"
-            h = draft["hotels"][0]
             reply = (
-                f"เจอโรงแรมน่าพักใน **{draft['city']}** แล้วครับ!\n"
-                f"• {h['name']} ({h['rating']})\n"
-                f"• {h['room']} • {draft['nights']} คืน รวม ฿{draft['price']:,}\n"
-                f"จะให้กดจองเลยมั้ยครับ?"
+                f"ค้นหาที่พักจริงใน **{draft['city']}** ({draft['date']}) ให้แล้วครับ!\n"
+                f"• Bosi เตรียมลิงก์เช็กราคาจริงพร้อมวันที่เช็กอิน-เช็กเอาต์บน **Agoda / Booking.com / Trip.com / Google Hotels** ไว้ให้ทางฝั่งขวาแล้ว กดเปิดจองจริงได้เลยครับ"
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
-        # 5. Restaurant Booking (require explicit booking intent so "กินข้าวยัง" stays chitchat!)
+        # 5. Restaurant Booking (Any Restaurant Name + Maps/HungryHub/Wongnai Links)
         if any(k in lower for k in ["จองร้าน", "จองโต๊ะ", "จองอาหาร"]):
             draft = await self.agent.search_restaurants(text)
             self.last_emotion = "idle"
             reply = (
-                f"ล็อกโต๊ะที่ **{draft['restaurant']}** เวลา 19:00 น. สำหรับ {draft['guests']} ท่านไว้ให้แล้วครับ "
-                f"(ไม่มีค่ามัดจำ) ยืนยันเลยมั้ยครับ?"
+                f"เตรียมข้อมูลจองโต๊ะที่ **{draft['restaurant']}** เวลา 19:00 น. สำหรับ {draft['guests']} ท่านไว้ให้แล้วครับ\n"
+                f"• กดเปิดดูร้านจริงบน **Google Maps / Hungry Hub / Wongnai** หรือกดยืนยันลงปฏิทินทางฝั่งขวาได้เลยครับ"
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 

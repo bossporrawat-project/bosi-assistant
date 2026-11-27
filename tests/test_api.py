@@ -102,6 +102,36 @@ class TestBosiBackend(unittest.TestCase):
         self.assertIn("spotify", music["lifestyle"]["appLinks"])
         self.assertIn("youtube", music["lifestyle"]["appLinks"])
 
+    def test_custom_names_and_real_booking_links(self) -> None:
+        # Custom user name
+        nm = asyncio.run(self.brain.process_message("ฉันชื่อบอส"))
+        self.assertEqual(nm["action"], "name_updated")
+        self.assertEqual(nm["userName"], "บอส")
+
+        # Real origin -> destination flight route + live links
+        fl = asyncio.run(self.brain.process_message("จองตั๋วจากเชียงใหม่ไปโอซาก้า พรุ่งนี้"))
+        self.assertEqual(fl["draft"]["originCode"], "CNX")
+        self.assertEqual(fl["draft"]["destCode"], "KIX")
+        self.assertIn("google.com/travel/flights", fl["draft"]["liveLinks"]["googleFlights"])
+        self.assertIn("skyscanner.co.th", fl["draft"]["liveLinks"]["skyscanner"])
+
+        # Arbitrary hotel city outside original list
+        ht = asyncio.run(self.brain.process_message("จองโรงแรมขอนแก่น 2 คืน"))
+        self.assertEqual(ht["draft"]["city"], "ขอนแก่น")
+        self.assertIn("agoda.com", ht["draft"]["liveLinks"]["agoda"])
+        self.assertIn("booking.com", ht["draft"]["liveLinks"]["booking"])
+
+        # Arbitrary restaurant name
+        rt = asyncio.run(self.brain.process_message("จองโต๊ะร้านสุกี้ตี๋น้อย 4 ที่"))
+        self.assertEqual(rt["draft"]["restaurant"], "สุกี้ตี๋น้อย")
+        self.assertEqual(rt["draft"]["guests"], 4)
+        self.assertIn("hungryhub.com", rt["draft"]["liveLinks"]["hungryhub"])
+
+        # Custom food query
+        fd = asyncio.run(self.brain.process_message("แนะนำร้านก๋วยเตี๋ยวเรือแถวอนุสาวรีย์"))
+        self.assertEqual(fd["lifestyle"]["kind"], "food")
+        self.assertIn("ก๋วยเตี๋ยวเรือ", fd["lifestyle"]["title"])
+
 
 if __name__ == "__main__":
     unittest.main()

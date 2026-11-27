@@ -221,7 +221,39 @@ def recommend_food(query: str, gemini_fn: Callable[[str, str], str | None] | Non
     else:
         cat = "general"
 
-    items = [dict(x) for x in FOOD_CATALOG[cat]]
+    # Extract any specific dish or area name outside presets (e.g. "ก๋วยเตี๋ยวเรือแถวอารีย์", "คาเฟ่เชียงใหม่", "พิซซ่า")
+    custom_food = re.sub(
+        r"(ช่วย|Bosi|โบซี่|แนะนำร้านอาหาร|แนะนำอาหาร|แนะนำร้าน|หาร้านอาหาร|หาร้าน|อยากกิน|กินอะไรดี|กินไรดี|ราคาไม่แพง|ราคาถูก|ราคา|งบ\s*\d+\s*บาท?|ให้หน่อย|หน่อย|ที|ครับ|ค่ะ)",
+        " ",
+        query,
+        flags=re.I,
+    )
+    custom_food = re.sub(r"\s+", " ", custom_food).strip()
+
+    if cat == "general" and len(custom_food) >= 2:
+        price_hint = f"฿{max(50, budget - 60)} – ฿{budget}" if budget else "฿80 – ฿280"
+        items = [
+            {
+                "name": f"ร้าน{custom_food}เรตติ้งสูงสุดใกล้คุณ",
+                "menu": f"เมนูแนะนำ: {custom_food} สูตรเด็ดยอดนิยม",
+                "priceRange": price_hint,
+                "avgPrice": budget or 160,
+                "rating": "4.7+ ★",
+                "area": "ใกล้คุณ / ค้นหาสดบน Google Maps",
+                "vibe": f"เปิดดูร้าน {custom_food} จริงพร้อมรีวิวและราคาเมนูบนแผนที่",
+            },
+            {
+                "name": f"รวมร้าน {custom_food} เด็ดบน Wongnai",
+                "menu": f"รีวิว {custom_food} เจ้าดัง + เรตติ้งจากคนกินจริง",
+                "priceRange": price_hint,
+                "avgPrice": budget or 180,
+                "rating": "รีวิว Wongnai",
+                "area": "ทั่วไทย / ย่านที่คุณเลือก",
+                "vibe": "เปรียบเทียบราคาและรีวิวก่อนไปหรือสั่งเดลิเวอรี",
+            },
+        ]
+    else:
+        items = [dict(x) for x in FOOD_CATALOG[cat]]
 
     # Enhance dynamically with Gemini if key is configured
     if gemini_fn:
@@ -235,13 +267,15 @@ def recommend_food(query: str, gemini_fn: Callable[[str, str], str | None] | Non
             items = parsed[:4]
 
     for item in items:
-        q_enc = urllib.parse.quote(f"{item['name']} {item.get('area', '')}".strip())
+        search_q = custom_food if (cat == "general" and len(custom_food) >= 2 and "ร้าน" in item["name"] and "ใกล้คุณ" in item["name"]) else f"{item['name']} {item.get('area', '')}".strip()
+        q_enc = urllib.parse.quote(search_q)
         item["mapsUrl"] = f"https://www.google.com/maps/search/?api=1&query={q_enc}"
-        item["deliveryUrl"] = f"https://www.google.com/search?q={urllib.parse.quote(item['name'] + ' สั่งเดลิเวอรี Grab LINE MAN')}"
+        item["wongnaiUrl"] = f"https://www.wongnai.com/businesses?q={urllib.parse.quote(custom_food or item['name'])}"
+        item["deliveryUrl"] = f"https://www.google.com/search?q={urllib.parse.quote((custom_food or item['name']) + ' สั่งเดลิเวอรี Grab LINE MAN')}"
 
     return {
         "kind": "food",
-        "title": "🍜 ร้านอาหารและราคาที่ Bosi แนะนำ",
+        "title": f"🍜 ร้านอาหารและราคา: {custom_food}" if (cat == "general" and len(custom_food) >= 2) else "🍜 ร้านอาหารและราคาที่ Bosi แนะนำ",
         "subtitle": f"คัดมาให้ตามคำขอ: \"{query}\"" + (f" (งบ ~฿{budget})" if budget else ""),
         "items": items,
     }

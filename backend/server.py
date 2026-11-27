@@ -36,6 +36,7 @@ class ChatRequest(BaseModel):
     message: str
     history: list[dict[str, str]] = []
     gemini_api_key: str | None = None
+    user_name: str | None = None
 
 
 class ApproveRequest(BaseModel):
@@ -107,6 +108,7 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         req.message,
         history=req.history,
         gemini_api_key=req.gemini_api_key,
+        user_name_override=req.user_name,
     )
 
 
