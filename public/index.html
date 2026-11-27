@@ -1072,6 +1072,17 @@
               <button type="button" onclick="cancelPendingBooking()" class="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">ยกเลิก</button>
             </div>
           </div>
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="font-semibold">📅 วันเดินทาง:</span>
+              <input id="flightDatePicker" type="date" value="${escapeHtml(b.dateIso || "")}" onchange="changeFlightDate(this.value)" class="px-2.5 py-1 rounded-lg bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] text-xs cursor-pointer" />
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="shiftFlightDate(-1)" class="px-2 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85 cursor-pointer">◀ -1 วัน</button>
+              <button type="button" onclick="shiftFlightDate(1)" class="px-2 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85 cursor-pointer">+1 วัน ▶</button>
+              <button type="button" onclick="shiftFlightDate(7)" class="px-2 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85 cursor-pointer">+7 วัน</button>
+            </div>
+          </div>
           ${b.liveLinks ? `
           <div class="rounded-xl border border-[var(--primary)] bg-[var(--card)] p-3.5 space-y-2">
             <div class="text-xs font-semibold">🔍 ค้นหาและจองตั๋วจริงทันที (${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} • ${escapeHtml(b.date)})</div>
@@ -1123,6 +1134,63 @@
       addTrace(`เปลี่ยนเที่ยวบินเป็น ${f.airline} ${f.id} เวลา ${f.depart} น.`);
       renderFlightWorkspace();
     };
+    window.changeFlightDate = async function(newIso) {
+      if (!newIso || !state.pendingBooking || state.pendingBooking.type !== "flight") return;
+      const orig = state.pendingBooking.originCode || "BKK";
+      const dest = state.pendingBooking.destCode || "NRT";
+      setRobotEmotion("thinking", `กำลังเช็กราคาตั๋วสดวันที่ ${newIso}...`);
+      el.browserStateTag.textContent = "กำลังเช็กราคาสด...";
+      addTrace(`เปลี่ยนวันเดินทาง ${orig} → ${dest} เป็น ${newIso} และดึงราคาสดจาก Google Flights`);
+      try {
+        const res = await apiFetch("/api/agent/flight-date", {
+          method: "POST",
+          body: JSON.stringify({ origin: orig, destination: dest, date_iso: newIso })
+        });
+        if (res && res.draft) {
+          state.pendingBooking = res.draft;
+          el.browserUrl.textContent = res.draft.liveUrl || el.browserUrl.textContent;
+          el.browserStateTag.textContent = "รออนุมัติ";
+          renderFlightWorkspace();
+          setRobotEmotion("happy", `อัปเดตราคาวันที่ ${res.draft.date} แล้วครับ!`);
+          return;
+        }
+      } catch (_) {}
+      el.browserStateTag.textContent = "รออนุมัติ";
+      setRobotEmotion("idle");
+    };
+
+    window.shiftFlightDate = function(deltaDays) {
+      if (!state.pendingBooking || !state.pendingBooking.dateIso) return;
+      const dt = new Date(state.pendingBooking.dateIso + "T00:00:00");
+      dt.setDate(dt.getDate() + deltaDays);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (dt < today) return;
+      const iso = dt.toISOString().slice(0, 10);
+      changeFlightDate(iso);
+    };
+
+    window.changeHotelDate = async function() {
+      if (!state.pendingBooking || state.pendingBooking.type !== "hotel") return;
+      const dp = document.getElementById("hotelDatePicker");
+      const ns = document.getElementById("hotelNightsSelect");
+      const dateIso = dp?.value || state.pendingBooking.checkinIso;
+      const nights = Number(ns?.value || state.pendingBooking.nights || 2);
+      if (!dateIso) return;
+      addTrace(`อัปเดตวันเช็กอินโรงแรมใน ${state.pendingBooking.city} เป็น ${dateIso} (${nights} คืน)`);
+      try {
+        const res = await apiFetch("/api/agent/hotel-date", {
+          method: "POST",
+          body: JSON.stringify({ city: state.pendingBooking.city, date_iso: dateIso, nights })
+        });
+        if (res && res.draft) {
+          state.pendingBooking = res.draft;
+          el.browserUrl.textContent = res.draft.liveUrl || el.browserUrl.textContent;
+          renderHotelWorkspace();
+        }
+      } catch (_) {}
+    };
+
 
     async function runHotelAgent(userText, backendDraft = null) {
       switchTab('browser');
@@ -1195,6 +1263,18 @@
             <div class="flex items-center gap-2">
               <button type="button" onclick="confirmPendingBooking()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">✅ อนุมัติการจอง</button>
               <button type="button" onclick="cancelPendingBooking()" class="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">ยกเลิก</button>
+            </div>
+          </div>
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold">📅 วันเช็กอิน:</span>
+              <input id="hotelDatePicker" type="date" value="${escapeHtml(b.checkinIso || "")}" onchange="changeHotelDate()" class="px-2.5 py-1 rounded-lg bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] text-xs cursor-pointer" />
+            </div>
+            <div class="flex items-center gap-2">
+              <label for="hotelNightsSelect" class="text-[var(--muted-foreground)]">จำนวนคืน:</label>
+              <select id="hotelNightsSelect" onchange="changeHotelDate()" class="px-2 py-1 rounded-lg bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] text-xs cursor-pointer">
+                ${[1,2,3,4,5,6,7].map(n => `<option value="${n}" ${Number(b.nights) === n ? "selected" : ""}>${n} คืน</option>`).join("")}
+              </select>
             </div>
           </div>
           ${b.liveLinks ? `
@@ -1286,7 +1366,8 @@
             method: 'POST',
             body: JSON.stringify({
               seat: b.seat || null,
-              selectedIdx: b.type === 'flight' ? b.selectedFlightIdx : (b.selectedIdx ?? null)
+              selectedIdx: b.type === 'flight' ? b.selectedFlightIdx : (b.selectedIdx ?? null),
+              draft: b
             })
           });
           if (res?.booking) {
@@ -1920,7 +2001,8 @@
               history: state.chatHistory.slice(-10),
               gemini_api_key: state.geminiApiKey || null,
               user_name: state.passengerName || null,
-              location: state.location || null
+              location: state.location || null,
+              pending_booking: state.pendingBooking || null
             })
           });
           if (res) {

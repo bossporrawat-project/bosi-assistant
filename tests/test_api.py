@@ -149,6 +149,33 @@ class TestBosiBackend(unittest.TestCase):
         self.assertEqual(fl["draft"]["originCode"], "CNX")
         self.assertEqual(fl["draft"]["destCode"], "NRT")
 
+    def test_flexible_dates_and_followup_date_switch(self) -> None:
+        # Thai month name
+        dt1, lbl1 = self.agent.parse_travel_date("จองตั๋วไปโตเกียว 20 ธันวา")
+        self.assertEqual((dt1.month, dt1.day), (12, 20))
+        self.assertIn("20 ธ.ค.", lbl1)
+
+        # Thai abbreviated month + next year rollover
+        dt2, _ = self.agent.parse_travel_date("จองตั๋วไปเชียงใหม่ 15 ม.ค.")
+        self.assertEqual((dt2.month, dt2.day), (1, 15))
+        self.assertEqual(dt2.year, 2027)
+
+        # Numeric DD/MM
+        dt3, _ = self.agent.parse_travel_date("จองตั๋วไปภูเก็ต 25/12")
+        self.assertEqual((dt3.month, dt3.day), (12, 25))
+
+        # Custom non-preset city with trailing date stripped cleanly
+        _, dest_custom = self.agent.parse_route("จองตั๋วไปมิลาน 20 ธันวา")
+        self.assertEqual(dest_custom["city"], "มิลาน")
+
+        # Follow-up date change keeps same route and updates dateIso
+        first = asyncio.run(self.brain.process_message("จองตั๋วไปโตเกียว 20 ธันวา"))
+        self.assertEqual(first["draft"]["dateIso"], "2026-12-20")
+        switched = asyncio.run(self.brain.process_message("เปลี่ยนเป็นวันที่ 25 ธันวา"))
+        self.assertEqual(switched["action"], "booking_draft")
+        self.assertEqual(switched["draft"]["destCode"], "NRT")
+        self.assertEqual(switched["draft"]["dateIso"], "2026-12-25")
+
 
 if __name__ == "__main__":
     unittest.main()

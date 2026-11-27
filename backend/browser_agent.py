@@ -94,11 +94,22 @@ class BosiBrowserAgent:
         self.pending_booking: dict[str, Any] | None = None
 
     def _resolve_city(self, text: str) -> dict[str, Any] | None:
-        lower = text.lower()
+        lower = text.strip().lower()
+        for info in AIRPORT_CATALOG.values():
+            if info["code"].lower() == lower:
+                return info
         for key in sorted(AIRPORT_CATALOG.keys(), key=len, reverse=True):
             if key in lower:
                 return AIRPORT_CATALOG[key]
         return None
+
+    def _clean_custom_city(self, raw: str) -> str:
+        s = re.sub(
+            r"(\s+\d.*$|เช้า.*|บ่าย.*|เย็น.*|ดึก.*|วัน.*|พรุ่งนี้.*|มะรืน.*|อาทิตย์หน้า.*|สัปดาห์หน้า.*|เดือนหน้า.*|ขอ.*|ริม.*|บินตรง.*|ราคา.*|ให้หน่อย.*|หน่อย.*|ครับ.*|ค่ะ.*)",
+            "",
+            raw,
+        )
+        return s.strip()
 
     def parse_route(self, text: str, location: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         origin = AIRPORT_CATALOG["กรุงเทพ"]
@@ -106,7 +117,7 @@ class BosiBrowserAgent:
             na = location["nearestAirport"]
             origin = {"city": na.get("city", na["code"]), "code": na["code"], "airlines": ["Thai Airways", "Thai AirAsia"], "duration": "1 ชม. 15 น.", "basePrice": 1450}
         # Check explicit "จาก X ไป Y"
-        m_route = re.search(r"จาก\s*([ก-๙a-zA-Z\s]+?)\s*ไป\s*([ก-๙a-zA-Z\s]+)", text)
+        m_route = re.search(r"จาก\s*([ก-๙a-zA-Z\s]+?)\s*ไป\s*([ก-๙a-zA-Z0-9\-\s/]+)", text)
         if m_route:
             o_raw = m_route.group(1).strip()
             d_raw = m_route.group(2).strip()
@@ -116,7 +127,7 @@ class BosiBrowserAgent:
             d_found = self._resolve_city(d_raw)
             if d_found:
                 return origin, d_found
-            clean_d = re.sub(r"(เช้า|บ่าย|เย็น|ดึก|วัน.*|พรุ่งนี้|ขอ.*|ริม.*|บินตรง.*|ราคา.*|ให้หน่อย.*).*", "", d_raw).strip()
+            clean_d = self._clean_custom_city(d_raw)
             if len(clean_d) >= 2:
                 return origin, {
                     "city": clean_d,
@@ -127,13 +138,13 @@ class BosiBrowserAgent:
                 }
 
         # Check single destination after "ไป"
-        m_to = re.search(r"(?:บินไป|ไป)\s*([ก-๙a-zA-Z0-9\-\s]{2,35})", text)
+        m_to = re.search(r"(?:บินไป|ไป)\s*([ก-๙a-zA-Z0-9\-\s/]{2,45})", text)
         if m_to:
             d_raw = m_to.group(1).strip()
             found = self._resolve_city(d_raw)
             if found:
                 return origin, found
-            clean_d = re.sub(r"(เช้า|บ่าย|เย็น|ดึก|วัน.*|พรุ่งนี้|ขอ.*|ริม.*|บินตรง.*|ราคา.*|ให้หน่อย.*).*", "", d_raw).strip()
+            clean_d = self._clean_custom_city(d_raw)
             if len(clean_d) >= 2:
                 return origin, {
                     "city": clean_d,
@@ -148,36 +159,145 @@ class BosiBrowserAgent:
             return origin, found_any
         return origin, AIRPORT_CATALOG["แวนคูเวอร์"]
 
-    def parse_travel_date(self, text: str) -> tuple[datetime, str]:
+    def parse_travel_date(self, text: str, date_iso_override: str | None = None) -> tuple[datetime, str]:
         now = datetime.now(BKK_TZ)
+        th_months_full = [
+            "", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+            "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+        ]
+
+        def fmt_th(dt: datetime, prefix: str = "") -> str:
+            day_names = ["จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์", "อาทิตย์"]
+            wd_th = day_names[dt.weekday()]
+            label = f"วัน{wd_th}ที่ {dt.day} {th_months_full[dt.month]} {dt.year + 543}"
+            return f"{prefix} ({label})" if prefix else label
+
+        # 0. Explicit ISO override (e.g., from Date Picker UI)
+        if date_iso_override:
+            try:
+                dt = datetime.strptime(date_iso_override.strip(), "%Y-%m-%d").replace(tzinfo=BKK_TZ)
+                return dt, fmt_th(dt)
+            except ValueError:
+                pass
+
+        # 1. Explicit YYYY-MM-DD in text
+        m_iso = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", text)
+        if m_iso:
+            try:
+                dt = datetime(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)), tzinfo=BKK_TZ)
+                return dt, fmt_th(dt)
+            except ValueError:
+                pass
+
+        # 2. DD/MM or DD/MM/YYYY (supports both CE 2026 and BE 2569)
+        m_slash = re.search(r"\b(\d{1,2})[/\-](\d{1,2})(?:[/\-](\d{2,4}))?\b", text)
+        if m_slash:
+            d_num, m_num = int(m_slash.group(1)), int(m_slash.group(2))
+            y_raw = m_slash.group(3)
+            if 1 <= m_num <= 12 and 1 <= d_num <= 31:
+                if y_raw:
+                    y_num = int(y_raw)
+                    if y_num < 100:
+                        y_num = (2500 + y_num - 543) if y_num >= 60 else (2000 + y_num)
+                    elif y_num > 2400:
+                        y_num -= 543
+                else:
+                    y_num = now.year
+                try:
+                    dt = datetime(y_num, m_num, d_num, tzinfo=BKK_TZ)
+                    if not y_raw and dt.date() < now.date():
+                        dt = datetime(y_num + 1, m_num, d_num, tzinfo=BKK_TZ)
+                    return dt, fmt_th(dt)
+                except ValueError:
+                    pass
+
+        # 3. Thai or English Month Name (e.g. "20 ธันวา", "15 ม.ค.", "5 มกราคม 69", "20 dec")
+        month_map = {
+            "มกราคม": 1, "มกรา": 1, "ม.ค.": 1, "มค": 1, "january": 1, "jan": 1,
+            "กุมภาพันธ์": 2, "กุมภา": 2, "ก.พ.": 2, "กพ": 2, "february": 2, "feb": 2,
+            "มีนาคม": 3, "มีนา": 3, "มี.ค.": 3, "มีค": 3, "march": 3, "mar": 3,
+            "เมษายน": 4, "เมษา": 4, "เม.ย.": 4, "เมย": 4, "april": 4, "apr": 4,
+            "พฤษภาคม": 5, "พฤษภา": 5, "พ.ค.": 5, "พค": 5, "may": 5,
+            "มิถุนายน": 6, "มิถุนา": 6, "มิ.ย.": 6, "มิย": 6, "june": 6, "jun": 6,
+            "กรกฎาคม": 7, "กรกฎา": 7, "ก.ค.": 7, "กค": 7, "july": 7, "jul": 7,
+            "สิงหาคม": 8, "สิงหา": 8, "ส.ค.": 8, "สค": 8, "august": 8, "aug": 8,
+            "กันยายน": 9, "กันยา": 9, "ก.ย.": 9, "กย": 9, "september": 9, "sep": 9, "sept": 9,
+            "ตุลาคม": 10, "ตุลา": 10, "ต.ค.": 10, "ตค": 10, "october": 10, "oct": 10,
+            "พฤศจิกายน": 11, "พฤศจิกา": 11, "พ.ย.": 11, "พย": 11, "november": 11, "nov": 11,
+            "ธันวาคม": 12, "ธันวา": 12, "ธ.ค.": 12, "ธค": 12, "december": 12, "dec": 12,
+        }
+        month_pattern = "|".join(re.escape(k) for k in sorted(month_map.keys(), key=len, reverse=True))
+        m_th = re.search(rf"(?:วันที่\s*)?(\d{{1,2}})\s*({month_pattern})(?:\s*(\d{{2,4}}))?", text, re.I)
+        if m_th:
+            d_num = int(m_th.group(1))
+            m_num = month_map[m_th.group(2).lower()]
+            y_raw = m_th.group(3)
+            y_num = now.year
+            if y_raw:
+                y_num = int(y_raw)
+                if y_num < 100:
+                    y_num = (2500 + y_num - 543) if y_num >= 60 else (2000 + y_num)
+                elif y_num > 2400:
+                    y_num -= 543
+            try:
+                dt = datetime(y_num, m_num, d_num, tzinfo=BKK_TZ)
+                if not y_raw and dt.date() < now.date():
+                    dt = datetime(y_num + 1, m_num, d_num, tzinfo=BKK_TZ)
+                return dt, fmt_th(dt)
+            except ValueError:
+                pass
+
+        # 4. Relative Thai expressions
+        if "วันนี้" in text:
+            return now, fmt_th(now, "วันนี้")
         if "พรุ่งนี้" in text:
             dt = now + timedelta(days=1)
-            return dt, f"พรุ่งนี้ ({dt.strftime('%d/%m/%Y')})"
+            return dt, fmt_th(dt, "พรุ่งนี้")
         if "มะรืน" in text:
             dt = now + timedelta(days=2)
-            return dt, f"มะรืน ({dt.strftime('%d/%m/%Y')})"
+            return dt, fmt_th(dt, "มะรืน")
+        m_in = re.search(r"อีก\s*(\d{1,2})\s*วัน", text)
+        if m_in:
+            dt = now + timedelta(days=int(m_in.group(1)))
+            return dt, fmt_th(dt)
+        if "เดือนหน้า" in text:
+            dt = now + timedelta(days=30)
+            return dt, fmt_th(dt)
+
+        # 5. Thai weekdays (with optional "หน้า" = next week)
         for th_day, wd in THAI_WEEKDAYS.items():
             if th_day in text:
                 delta = (wd - now.weekday()) % 7
                 if delta == 0:
                     delta = 7
+                if f"{th_day}หน้า" in text or "อาทิตย์หน้า" in text or "สัปดาห์หน้า" in text:
+                    if delta < 7:
+                        delta += 7
                 dt = now + timedelta(days=delta)
-                return dt, f"วัน{th_day}ที่ {dt.strftime('%d/%m/%Y')}"
-        # Explicit date number like "วันที่ 15"
+                return dt, fmt_th(dt)
+
+        if "อาทิตย์หน้า" in text or "สัปดาห์หน้า" in text:
+            dt = now + timedelta(days=7)
+            return dt, fmt_th(dt)
+
+        # 6. Explicit date number without month ("วันที่ 15")
         m_day = re.search(r"วันที่\s*(\d{1,2})", text)
         if m_day:
-            day_num = max(1, min(28, int(m_day.group(1))))
-            try:
-                dt = now.replace(day=day_num)
-                if dt.date() <= now.date():
-                    dt = (now.replace(day=1) + timedelta(days=32)).replace(day=day_num)
-                return dt, f"วันที่ {dt.strftime('%d/%m/%Y')}"
-            except ValueError:
-                pass
-        # Default next Friday
+            day_num = max(1, min(31, int(m_day.group(1))))
+            for add_m in (0, 1):
+                y = now.year + ((now.month - 1 + add_m) // 12)
+                m = ((now.month - 1 + add_m) % 12) + 1
+                try:
+                    dt = datetime(y, m, day_num, tzinfo=BKK_TZ)
+                    if dt.date() >= now.date():
+                        return dt, fmt_th(dt)
+                except ValueError:
+                    continue
+
+        # Default: next Friday
         delta = (4 - now.weekday()) % 7 or 7
         dt = now + timedelta(days=delta)
-        return dt, f"วันศุกร์ที่ {dt.strftime('%d/%m/%Y')}"
+        return dt, fmt_th(dt)
 
     async def _try_live_playwright_check(self, url: str) -> str | None:
         if not settings.browser_live_scrape or async_playwright is None:
@@ -248,7 +368,6 @@ class BosiBrowserAgent:
         # Sort by cheapest price first (breaking ties with nonstop first)
         flights.sort(key=lambda f: (f["price"], 0 if f["nonstop"] else 1))
         if flights:
-            # Mark best nonstop or cheapest as recommended
             nonstops = [f for f in flights if f["nonstop"]]
             if nonstops:
                 nonstops[0]["recommended"] = True
@@ -256,10 +375,21 @@ class BosiBrowserAgent:
                 flights[0]["recommended"] = True
         return flights[:6]
 
-    async def search_flights(self, query: str, location: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def search_flights(
+        self,
+        query: str,
+        location: dict[str, Any] | None = None,
+        date_iso_override: str | None = None,
+        origin_override: str | None = None,
+        dest_override: str | None = None,
+    ) -> dict[str, Any]:
         prefs = self.store.get_preferences()
-        origin, dest = self.parse_route(query, location=location)
-        travel_dt, date_label = self.parse_travel_date(query)
+        if origin_override and dest_override:
+            origin = self._resolve_city(origin_override) or {"city": origin_override, "code": origin_override, "airlines": ["Thai Airways"], "duration": "", "basePrice": 4500}
+            dest = self._resolve_city(dest_override) or {"city": dest_override, "code": dest_override, "airlines": ["Thai Airways"], "duration": "", "basePrice": 6900}
+        else:
+            origin, dest = self.parse_route(query, location=location)
+        travel_dt, date_label = self.parse_travel_date(query, date_iso_override=date_iso_override)
         date_iso = travel_dt.strftime("%Y-%m-%d")
         yymmdd = travel_dt.strftime("%y%m%d")
         dd_mm_yyyy = travel_dt.strftime("%d-%m-%Y")
@@ -354,22 +484,29 @@ class BosiBrowserAgent:
         self.pending_booking = draft
         return draft
 
-    async def search_hotels(self, query: str) -> dict[str, Any]:
+    async def search_hotels(
+        self,
+        query: str,
+        date_iso_override: str | None = None,
+        nights_override: int | None = None,
+        city_override: str | None = None,
+    ) -> dict[str, Any]:
         nights_match = re.search(r"(\d+)\s*คืน", query)
-        nights = int(nights_match.group(1)) if nights_match else 2
-        checkin_dt, date_label = self.parse_travel_date(query)
+        nights = max(1, min(30, int(nights_override))) if nights_override else (int(nights_match.group(1)) if nights_match else 2)
+        checkin_dt, date_label = self.parse_travel_date(query, date_iso_override=date_iso_override)
         checkout_dt = checkin_dt + timedelta(days=nights)
         checkin_iso = checkin_dt.strftime("%Y-%m-%d")
         checkout_iso = checkout_dt.strftime("%Y-%m-%d")
 
         # Extract ANY city / province / country / hotel name
-        city = None
-        m_city = re.search(r"(?:โรงแรม|ที่พัก|hotel)\s*(?:ที่|ใน|แถว|ย่าน)?\s*([ก-๙a-zA-Z0-9\s\-]{2,35})", query, re.I)
-        if m_city:
-            cand = re.sub(r"\d+\s*คืน.*$", "", m_city.group(1)).strip()
-            cand = re.sub(r"(ให้หน่อย|หน่อย|ที|ด้วย|ครับ|ค่ะ|นะ|คืนนี้|พรุ่งนี้|ราคาถูก|งบ\s*\d+).*$", "", cand).strip()
-            if len(cand) >= 2:
-                city = cand
+        city = city_override.strip() if city_override and city_override.strip() else None
+        if not city:
+            m_city = re.search(r"(?:โรงแรม|ที่พัก|hotel)\s*(?:ที่|ใน|แถว|ย่าน)?\s*([ก-๙a-zA-Z0-9\s\-]{2,35})", query, re.I)
+            if m_city:
+                cand = re.sub(r"\d+\s*คืน.*$", "", m_city.group(1)).strip()
+                cand = self._clean_custom_city(cand)
+                if len(cand) >= 2:
+                    city = cand
         if not city:
             found = self._resolve_city(query)
             city = found["city"].split(" (")[0] if found else "เชียงใหม่"
@@ -395,6 +532,8 @@ class BosiBrowserAgent:
             "selectedIdx": 0,
             "hotels": hotels,
             "date": f"{date_label} ({nights} คืน)",
+            "checkinIso": checkin_iso,
+            "checkoutIso": checkout_iso,
             "liveUrl": live_links["agoda"],
             "liveLinks": live_links,
             "price": hotels[0]["pricePerNight"] * nights,

@@ -38,6 +38,7 @@ class ChatRequest(BaseModel):
     gemini_api_key: str | None = None
     user_name: str | None = None
     location: dict[str, Any] | None = None
+    pending_booking: dict[str, Any] | None = None
 
 
 class LocationRequest(BaseModel):
@@ -48,6 +49,7 @@ class LocationRequest(BaseModel):
 class ApproveRequest(BaseModel):
     seat: str | None = None
     selectedIdx: int | None = None
+    draft: dict[str, Any] | None = None
 
 
 class MemoryCreateRequest(BaseModel):
@@ -110,6 +112,8 @@ def get_full_state() -> dict[str, Any]:
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest) -> dict[str, Any]:
+    if req.pending_booking and not agent.pending_booking:
+        agent.pending_booking = req.pending_booking
     return await brain.process_message(
         req.message,
         history=req.history,
@@ -149,8 +153,44 @@ def youtube_lookup(q: str) -> dict[str, Any]:
     return {"query": q, "youtubeId": vid}
 
 
+class FlightDateRequest(BaseModel):
+    origin: str
+    destination: str
+    date_iso: str
+
+
+@app.post("/api/agent/flight-date")
+async def search_flight_by_date(req: FlightDateRequest) -> dict[str, Any]:
+    draft = await agent.search_flights(
+        query=f"จองตั๋วจาก {req.origin} ไป {req.destination} {req.date_iso}",
+        date_iso_override=req.date_iso,
+        origin_override=req.origin,
+        dest_override=req.destination,
+    )
+    return {"draft": draft}
+
+
+class HotelDateRequest(BaseModel):
+    city: str
+    date_iso: str
+    nights: int = 2
+
+
+@app.post("/api/agent/hotel-date")
+async def search_hotel_by_date(req: HotelDateRequest) -> dict[str, Any]:
+    draft = await agent.search_hotels(
+        query=f"จองโรงแรม {req.city} {req.nights} คืน {req.date_iso}",
+        date_iso_override=req.date_iso,
+        nights_override=req.nights,
+        city_override=req.city,
+    )
+    return {"draft": draft}
+
+
 @app.post("/api/agent/approve")
 def approve_booking(req: ApproveRequest) -> dict[str, Any]:
+    if req.draft and not agent.pending_booking:
+        agent.pending_booking = req.draft
     confirmed = agent.approve_pending(seat=req.seat, selected_idx=req.selectedIdx)
     if not confirmed:
         raise HTTPException(status_code=404, detail="ไม่มีรายการจองที่รออนุมัติ")

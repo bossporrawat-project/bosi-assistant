@@ -339,7 +339,7 @@ class BosiBrain:
                 },
             }
 
-        # 1. Approval or cancellation of pending booking
+        # 1. Approval, cancellation, or date-change of pending booking
         if self.agent.pending_booking:
             if re.search(r"(จองเลย|ยืนยัน|ตกลง|โอเค|\bok\b|book|จัดไป|เอาเลย|จ่ายเลย)", lower):
                 confirmed = self.agent.approve_pending()
@@ -363,6 +363,47 @@ class BosiBrain:
                     "emotion": "idle",
                     "action": "booking_cancelled",
                 }
+            # Follow-up date change for active flight or hotel draft (e.g., "เปลี่ยนเป็นวันที่ 20 ธันวา", "25/12", "วันอาทิตย์หน้า")
+            date_clue = bool(
+                re.search(r"(\d{1,2}[/\-]\d{1,2}|20\d{2}-\d{1,2}-\d{1,2}|อีก\s*\d+\s*วัน|วันที่\s*\d{1,2})", lower)
+                or any(
+                    k in lower
+                    for k in [
+                        "เปลี่ยนวัน", "เปลี่ยนเป็นวัน", "วันอื่น", "พรุ่งนี้", "มะรืน", "อาทิตย์หน้า", "สัปดาห์หน้า", "เดือนหน้า",
+                        "วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัส", "วันศุกร์", "วันเสาร์", "วันอาทิตย์",
+                        "ธันวา", "มกรา", "กุมภา", "มีนา", "เมษา", "พฤษภา", "มิถุนา", "กรกฎา", "สิงหา", "กันยา", "ตุลา", "พฤศจิกา",
+                        "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+                        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+                    ]
+                )
+            )
+            if date_clue and not any(k in lower for k in ["จองตั๋ว", "ตั๋วเครื่องบิน", "เที่ยวบิน", "บินไป", "จองโรงแรม", "หาโรงแรม"]):
+                prev = self.agent.pending_booking
+                if prev.get("type") == "flight":
+                    draft = await self.agent.search_flights(
+                        text,
+                        location=location,
+                        origin_override=prev.get("originCode"),
+                        dest_override=prev.get("destCode"),
+                    )
+                    src_badge = "🟢 ราคาจริงสดๆ จาก Google Flights" if draft.get("isLivePrice") else "ราคาประมาณการ"
+                    top_lines = "\n".join(
+                        f"  {i+1}. {f['airline']} — ฿{f['price']:,} (ออก {f['depart']} น. • {f.get('stopsLabel', 'บินตรง')})"
+                        for i, f in enumerate(draft["flights"][:3])
+                    )
+                    reply = (
+                        f"📅 เปลี่ยนวันเดินทาง **{draft['originCode']} → {draft['destCode']}** เป็น **{draft['date']}** แล้วครับ ({src_badge}):\n"
+                        f"{top_lines}"
+                    )
+                    return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
+                if prev.get("type") == "hotel":
+                    draft = await self.agent.search_hotels(
+                        text,
+                        city_override=prev.get("city"),
+                        nights_override=prev.get("nights"),
+                    )
+                    reply = f"📅 เปลี่ยนวันเช็กอินที่พักใน **{draft['city']}** เป็น **{draft['date']}** แล้วครับ! ลิงก์ Agoda / Booking.com อัปเดตเรียบร้อย"
+                    return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
         # 2. Save Memory
         if any(k in lower for k in ["จำไว้", "ฉันชอบ", "ผมชอบ", "ไม่ชอบ"]):
