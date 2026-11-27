@@ -1,0 +1,14 @@
+[project]
+name = "bosi-assistant"
+version = "1.0.0"
+description = "Bosi (โบซี่) — Thai AI Desk Robot"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn>=0.30.0",
+  "pydantic>=2.7.0",
+  "edge-tts>=6.1.12",
+]
+
+[tool.vercel]
+entrypoint = "backend.server:app"
