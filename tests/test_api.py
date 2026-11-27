@@ -200,6 +200,34 @@ class TestBosiBackend(unittest.TestCase):
         self.assertIn("Jeff Satur", p_art["lifestyle"]["query"])
         self.assertTrue(bool(p_art["lifestyle"]["youtubeId"]))
 
+    def test_real_hotels_nearby_restaurants_seatmap_and_ha(self) -> None:
+        from backend.amadeus_client import fetch_real_seatmap
+
+        # Live Google Hotels fetch sorted ascending by pricePerNight
+        ht = asyncio.run(self.brain.process_message("จองโรงแรมเชียงใหม่ 2 คืน"))
+        self.assertEqual(ht["action"], "booking_draft")
+        self.assertEqual(ht["draft"]["type"], "hotel")
+        hotels = ht["draft"]["hotels"]
+        self.assertGreaterEqual(len(hotels), 2)
+        prices = [h["pricePerNight"] for h in hotels]
+        self.assertEqual(prices, sorted(prices))
+
+        # Real nearby restaurants around Bangkok Siam GPS (Nominatim)
+        bkk_loc = {"lat": 13.7466, "lon": 100.5347, "label": "ปทุมวัน, กรุงเทพมหานคร"}
+        food = asyncio.run(self.brain.process_message("แนะนำร้านอร่อยใกล้ฉัน", location=bkk_loc))
+        self.assertEqual(food["action"], "lifestyle")
+        self.assertEqual(food["lifestyle"]["kind"], "food")
+        self.assertGreaterEqual(len(food["lifestyle"]["items"]), 1)
+
+        # Amadeus SeatMap gracefully handles missing credentials
+        sm = fetch_real_seatmap("BKK", "NRT", "2026-12-20", client_id="", client_secret="")
+        self.assertFalse(sm["ok"])
+        self.assertEqual(sm["error"], "missing_credentials")
+
+        # Home Assistant gracefully handles missing credentials
+        ha = self.smarthome.fetch_live_ha_devices("", "")
+        self.assertFalse(ha["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

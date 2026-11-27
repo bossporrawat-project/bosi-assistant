@@ -484,6 +484,72 @@ class BosiBrowserAgent:
         self.pending_booking = draft
         return draft
 
+    def _fetch_live_google_hotels(self, city: str) -> list[dict[str, Any]]:
+        """Fetch REAL live hotels, ratings, review counts, and THB nightly prices from Google Hotels."""
+        import html as htmllib
+        import urllib.request
+
+        q = urllib.parse.quote(f"โรงแรม {city}")
+        url = f"https://www.google.com/travel/hotels?q={q}&gl=th&hl=th&curr=THB"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Accept-Language": "th-TH,th;q=0.9,en;q=0.8",
+        }
+        try:
+            body = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=9).read().decode("utf-8", errors="ignore")
+        except Exception:
+            return []
+
+        hotels: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        patterns = [
+            r'aria-label="([0-9.]+) จาก 5 ดาว จากรีวิว ([0-9,]+) รายการของ ([^"]+)"',
+            r'aria-label="([0-9.]+) out of 5 stars from ([0-9,]+) reviews, ([^"]+)"',
+        ]
+        for pat in patterns:
+            for m in re.finditer(pat, body):
+                rating = m.group(1)
+                reviews = m.group(2)
+                name = htmllib.unescape(m.group(3)).strip()
+                if not name or name.lower() in seen:
+                    continue
+                i = m.start()
+                chunk = htmllib.unescape(body[max(0, i - 1800): i + 3200])
+                raw_thb = re.findall(r"(?:THB\s*|฿)([\d,]{3,7})", chunk)
+                prices = []
+                for p in raw_thb:
+                    digits = p.strip(",").replace(",", "")
+                    if digits.isdigit():
+                        val = int(digits)
+                        if 200 <= val <= 150000:
+                            prices.append(val)
+                if not prices:
+                    # Fallback if Google edge node served USD
+                    raw_usd = re.findall(r"\$([\d,]{2,5})", chunk)
+                    for u in raw_usd:
+                        digits = u.strip(",").replace(",", "")
+                        if digits.isdigit():
+                            val = int(digits)
+                            if 8 <= val <= 4000:
+                                prices.append(int(round(val * 34.5)))
+                if not prices:
+                    continue
+                seen.add(name.lower())
+                hotels.append({
+                    "name": name,
+                    "rating": f"{rating} ★ ({reviews} รีวิว)",
+                    "room": f"ราคาจริงต่อคืนจาก Google Hotels ({city})",
+                    "pricePerNight": prices[0],
+                    "live": True,
+                })
+                if len(hotels) >= 6:
+                    break
+            if len(hotels) >= 6:
+                break
+
+        hotels.sort(key=lambda h: h["pricePerNight"])
+        return hotels
+
     async def search_hotels(
         self,
         query: str,
@@ -515,14 +581,20 @@ class BosiBrowserAgent:
         live_links = {
             "agoda": f"https://www.agoda.com/th-th/search?textToSearch={city_q}&checkIn={checkin_iso}&los={nights}",
             "booking": f"https://www.booking.com/searchresults.th.html?ss={city_q}&checkin={checkin_iso}&checkout={checkout_iso}",
-            "googleHotels": f"https://www.google.com/travel/hotels?q={urllib.parse.quote('โรงแรม ' + city)}",
+            "googleHotels": f"https://www.google.com/travel/hotels?q={urllib.parse.quote('Hotels in ' + city)}&gl=th&curr=THB",
             "tripcom": f"https://th.trip.com/hotels/list?cityName={city_q}&checkin={checkin_iso}&checkout={checkout_iso}",
         }
 
-        hotels = [
-            {"name": f"ตัวเลือกยอดนิยมใน {city} (รีวิว 4.7+)", "rating": "4.8 ★", "room": "Deluxe King • รวมอาหารเช้า", "pricePerNight": 2150},
-            {"name": f"ตัวเลือกคุ้มค่าใน {city} (ทำเลดี)", "rating": "4.6 ★", "room": "Standard / Studio • ยกเลิกฟรี", "pricePerNight": 1490},
-        ]
+        # Fetch REAL LIVE hotels & nightly THB prices from Google Hotels!
+        live_hotels = self._fetch_live_google_hotels(city)
+        is_live_price = len(live_hotels) > 0
+        if is_live_price:
+            hotels = live_hotels
+        else:
+            hotels = [
+                {"name": f"ค้นหาที่พักจริงใน {city} บน Agoda", "rating": "ราคาสด", "room": "คลิกเปิดเช็กราคาและห้องว่างจริง", "pricePerNight": 0, "live": False},
+            ]
+
         draft = {
             "draftId": "dr_" + uuid.uuid4().hex[:6],
             "type": "hotel",
@@ -534,6 +606,8 @@ class BosiBrowserAgent:
             "date": f"{date_label} ({nights} คืน)",
             "checkinIso": checkin_iso,
             "checkoutIso": checkout_iso,
+            "isLivePrice": is_live_price,
+            "priceSource": "🟢 ราคาจริงสดๆ จาก Google Hotels" if is_live_price else "กดลิงก์เช็กราคาสด",
             "liveUrl": live_links["agoda"],
             "liveLinks": live_links,
             "price": hotels[0]["pricePerNight"] * nights,

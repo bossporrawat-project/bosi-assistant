@@ -138,3 +138,69 @@ class SmartHomeController:
         reply = prefs.get("parcel_instruction", "ฝากไว้ที่ห้อง 4 ได้เลยครับ ขอบคุณครับ")
         entry = self.store.add_doorbell_log(courier_msg, reply)
         return {"entry": entry, "state": self.get_state()}
+
+    def fetch_live_ha_devices(self, ha_url: str | None = None, ha_token: str | None = None) -> dict[str, Any]:
+        """Connect to a real Home Assistant instance and pull actual lights, switches, climate, and locks."""
+        base = (ha_url or settings.ha_url or "").strip().rstrip("/")
+        token = (ha_token or settings.ha_token or "").strip()
+        if not base or not token:
+            return {"ok": False, "error": "กรุณาระบุ Home Assistant URL และ Long-Lived Access Token"}
+        req = urllib.request.Request(
+            f"{base}/api/states",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                states = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "error": f"Home Assistant HTTP {e.code}"}
+        except Exception as e:
+            return {"ok": False, "error": f"เชื่อมต่อ Home Assistant ไม่ได้: {e}"}
+
+        icon_map = {"light": "💡", "switch": "🔌", "climate": "❄️", "lock": "🔒", "fan": "🌀", "cover": "🪟"}
+        live_devices = []
+        for s in states:
+            eid = str(s.get("entity_id") or "")
+            domain = eid.split(".")[0] if "." in eid else ""
+            if domain not in icon_map:
+                continue
+            attrs = s.get("attributes") or {}
+            st_val = str(s.get("state") or "off")
+            is_on = st_val in ("on", "locked", "cool", "heat", "auto", "open")
+            live_devices.append({
+                "id": eid,
+                "domain": domain,
+                "name": attrs.get("friendly_name") or eid,
+                "icon": icon_map[domain],
+                "on": is_on,
+                "detail": f"สถานะจริง: {st_val} ({eid})",
+                "live": True,
+            })
+            if len(live_devices) >= 16:
+                break
+        return {"ok": True, "count": len(live_devices), "devices": live_devices}
+
+    def toggle_live_ha_entity(self, entity_id: str, turn_on: bool, ha_url: str | None = None, ha_token: str | None = None) -> dict[str, Any]:
+        base = (ha_url or settings.ha_url or "").strip().rstrip("/")
+        token = (ha_token or settings.ha_token or "").strip()
+        if not base or not token:
+            return {"ok": False, "error": "missing_ha_credentials"}
+        domain = entity_id.split(".")[0] if "." in entity_id else "homeassistant"
+        if domain == "lock":
+            service = "lock" if turn_on else "unlock"
+        elif domain == "cover":
+            service = "open_cover" if turn_on else "close_cover"
+        else:
+            service = "turn_on" if turn_on else "turn_off"
+        req = urllib.request.Request(
+            f"{base}/api/services/{domain}/{service}",
+            data=json.dumps({"entity_id": entity_id}).encode("utf-8"),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                return {"ok": 200 <= resp.status < 300, "entity_id": entity_id, "service": f"{domain}.{service}"}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}

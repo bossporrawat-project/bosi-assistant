@@ -464,14 +464,25 @@ class BosiBrain:
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
-        # 4. Hotel Booking (Any City + Pre-filled Agoda/Booking.com Links)
+        # 4. Hotel Booking (Real Live Google Hotels Prices + Pre-filled Agoda/Booking.com Links)
         if any(k in lower for k in ["จองโรงแรม", "หาโรงแรม", "จองที่พัก", "hotel"]):
             draft = await self.agent.search_hotels(text)
             self.last_emotion = "idle"
-            reply = (
-                f"ค้นหาที่พักจริงใน **{draft['city']}** ({draft['date']}) ให้แล้วครับ!\n"
-                f"• Bosi เตรียมลิงก์เช็กราคาจริงพร้อมวันที่เช็กอิน-เช็กเอาต์บน **Agoda / Booking.com / Trip.com / Google Hotels** ไว้ให้ทางฝั่งขวาแล้ว กดเปิดจองจริงได้เลยครับ"
-            )
+            if draft.get("isLivePrice"):
+                h_lines = "\n".join(
+                    f"  {i+1}. {h['name']} — ฿{h['pricePerNight']:,}/คืน ({h['rating']})"
+                    for i, h in enumerate(draft["hotels"][:3])
+                )
+                reply = (
+                    f"🏨 เทียบราคาที่พักจริงใน **{draft['city']}** ({draft['date']}) (🟢 ราคาจริงสดๆ จาก Google Hotels):\n"
+                    f"{h_lines}\n"
+                    f"• กดเปลี่ยนวันเช็กอินหรือเปิดจองจริงบน **Agoda / Booking.com / Trip.com** ทางฝั่งขวาได้เลยครับ"
+                )
+            else:
+                reply = (
+                    f"ค้นหาที่พักจริงใน **{draft['city']}** ({draft['date']}) ให้แล้วครับ!\n"
+                    f"• กดเช็กราคาและห้องว่างจริงบน **Agoda / Booking.com / Trip.com / Google Hotels** ทางฝั่งขวาได้เลยครับ"
+                )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
         # 5. Restaurant Booking (Any Restaurant Name + Maps/HungryHub/Wongnai Links)

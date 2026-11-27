@@ -189,6 +189,56 @@ async def search_hotel_by_date(req: HotelDateRequest) -> dict[str, Any]:
     return {"draft": draft}
 
 
+class SeatMapRequest(BaseModel):
+    origin: str
+    destination: str
+    date_iso: str
+    amadeus_client_id: str | None = None
+    amadeus_client_secret: str | None = None
+    amadeus_env: str = "test"
+
+
+@app.post("/api/agent/seatmap")
+def get_real_seatmap(req: SeatMapRequest) -> dict[str, Any]:
+    from .amadeus_client import fetch_real_seatmap
+
+    return fetch_real_seatmap(
+        origin_iata=req.origin,
+        dest_iata=req.destination,
+        date_iso=req.date_iso,
+        client_id=req.amadeus_client_id,
+        client_secret=req.amadeus_client_secret,
+        env_mode=req.amadeus_env,
+    )
+
+
+class HAConnectRequest(BaseModel):
+    ha_url: str | None = None
+    ha_token: str | None = None
+
+
+class HAToggleRequest(BaseModel):
+    entity_id: str
+    turn_on: bool
+    ha_url: str | None = None
+    ha_token: str | None = None
+
+
+@app.post("/api/smarthome/ha-connect")
+def connect_home_assistant(req: HAConnectRequest) -> dict[str, Any]:
+    return smarthome.fetch_live_ha_devices(ha_url=req.ha_url, ha_token=req.ha_token)
+
+
+@app.post("/api/smarthome/ha-toggle")
+def toggle_home_assistant(req: HAToggleRequest) -> dict[str, Any]:
+    return smarthome.toggle_live_ha_entity(
+        entity_id=req.entity_id,
+        turn_on=req.turn_on,
+        ha_url=req.ha_url,
+        ha_token=req.ha_token,
+    )
+
+
 @app.post("/api/agent/approve")
 def approve_booking(req: ApproveRequest) -> dict[str, Any]:
     if req.draft and not agent.pending_booking:

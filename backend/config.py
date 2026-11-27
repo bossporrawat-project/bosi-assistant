@@ -51,5 +51,10 @@ class Settings:
     ha_url: str = os.getenv("HOME_ASSISTANT_URL", "")
     ha_token: str = os.getenv("HOME_ASSISTANT_TOKEN", "")
 
+    # Amadeus GDS (Real Aircraft SeatMap API — Free Sandbox at developers.amadeus.com)
+    amadeus_client_id: str = os.getenv("AMADEUS_CLIENT_ID", "")
+    amadeus_client_secret: str = os.getenv("AMADEUS_CLIENT_SECRET", "")
+    amadeus_env: str = os.getenv("AMADEUS_ENV", "test")
+
 
 settings = Settings()

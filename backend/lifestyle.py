@@ -218,6 +218,64 @@ FOOD_CATALOG: dict[str, list[dict[str, Any]]] = {
 }
 
 
+def _fetch_real_nearby_restaurants(lat: float, lon: float, keyword: str = "[restaurant]") -> list[dict[str, Any]]:
+    """Fetch REAL nearby restaurants/cafes around GPS (lat, lon) via OpenStreetMap Nominatim (free, no API key)."""
+    import math
+
+    delta = 0.025  # ~2.5 km bounding box
+    viewbox = f"{lon - delta},{lat + delta},{lon + delta},{lat - delta}"
+    kw = (keyword or "").strip()
+    search_q = "[restaurant]" if (not kw or len(kw) < 2 or kw.lower() in {"restaurant", "อาหาร", "ร้านอาหาร"}) else kw
+    url = (
+        f"https://nominatim.openstreetmap.org/search?format=json&q={urllib.parse.quote(search_q)}"
+        f"&viewbox={viewbox}&bounded=1&limit=8&accept-language=th"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "BosiAssistant/1.0 (https://bosi-assistant.vercel.app)"})
+        rows = json.loads(urllib.request.urlopen(req, timeout=6).read().decode("utf-8"))
+    except Exception:
+        return []
+
+    def haversine_m(lat2: float, lon2: float) -> int:
+        r = 6371000.0
+        p1, p2 = math.radians(lat), math.radians(lat2)
+        dp, dl = math.radians(lat2 - lat), math.radians(lon2 - lon)
+        a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+        return int(2 * r * math.asin(min(1.0, math.sqrt(a))))
+
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for r in rows:
+        name = (r.get("name") or "").strip()
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        rlat = float(r.get("lat", lat))
+        rlon = float(r.get("lon", lon))
+        dist_m = haversine_m(rlat, rlon)
+        dist_txt = f"{dist_m} ม." if dist_m < 1000 else f"{dist_m / 1000:.1f} กม."
+        addr_parts = [p.strip() for p in str(r.get("display_name") or "").split(",")[1:4] if p.strip()]
+        area = ", ".join(addr_parts) or "ใกล้ตำแหน่งปัจจุบัน"
+        results.append({
+            "name": name,
+            "menu": f"ร้านจริงห่างจากคุณ {dist_txt}",
+            "priceRange": f"ห่าง {dist_txt}",
+            "avgPrice": 0,
+            "rating": "📍 ร้านจริง (OSM)",
+            "area": area,
+            "vibe": "กดเปิดแผนที่ Google Maps เพื่อดูเมนู รีวิว และราคาจริง",
+            "mapsUrl": f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(name + ' ' + area)}",
+            "wongnaiUrl": f"https://www.wongnai.com/businesses?q={urllib.parse.quote(name)}",
+            "deliveryUrl": f"https://www.google.com/search?q={urllib.parse.quote(name + ' สั่งเดลิเวอรี Grab LINE MAN')}",
+            "live": True,
+            "_distM": dist_m,
+        })
+    results.sort(key=lambda x: x.get("_distM", 999999))
+    for item in results:
+        item.pop("_distM", None)
+    return results[:5]
+
+
 def recommend_food(
     query: str,
     gemini_fn: Callable[[str, str], str | None] | None = None,
@@ -240,43 +298,47 @@ def recommend_food(
     else:
         cat = "general"
 
-    # Extract any specific dish or area name outside presets
     custom_food = re.sub(
-        r"(ช่วย|Bosi|โบซี่|แนะนำร้านอาหาร|แนะนำอาหาร|แนะนำร้าน|หาร้านอาหาร|หาร้าน|อยากกิน|กินอะไรดี|กินไรดี|ใกล้ฉัน|แถวนี้|ราคาไม่แพง|ราคาถูก|ราคา|งบ\s*\d+\s*บาท?|ให้หน่อย|หน่อย|ที|ครับ|ค่ะ)",
+        r"(ช่วย|Bosi|โบซี่|แนะนำร้านอาหาร|แนะนำอาหาร|แนะนำร้าน|หาร้านอาหาร|หาร้าน|อยากกิน|กินอะไรดี|กินไรดี|ใกล้ฉัน|แถวนี้|อร่อยๆ?|เด็ดๆ?|ดังๆ?|ดีๆ?|ราคาไม่แพง|ราคาถูก|ราคา|งบ\s*\d+\s*บาท?|ให้หน่อย|หน่อย|ที|ครับ|ค่ะ)",
         " ",
         query,
         flags=re.I,
     )
     custom_food = re.sub(r"\s+", " ", custom_food).strip()
 
-    if (cat == "general" and len(custom_food) >= 2) or (has_gps and any(k in lower for k in ["ใกล้ฉัน", "แถวนี้"])):
-        dish_label = custom_food if len(custom_food) >= 2 else "ร้านอาหารอร่อย"
-        area_text = loc_label or "ใกล้ตำแหน่งปัจจุบันของคุณ"
+    # If user shared GPS and asks nearby/custom food -> fetch REAL nearby restaurants from OpenStreetMap!
+    real_nearby: list[dict[str, Any]] = []
+    if has_gps and (any(k in lower for k in ["ใกล้ฉัน", "แถวนี้"]) or (cat == "general" and len(custom_food) >= 2)):
+        kw = custom_food if len(custom_food) >= 2 else "restaurant"
+        real_nearby = _fetch_real_nearby_restaurants(float(location["lat"]), float(location["lon"]), kw)
+        if not real_nearby and kw != "restaurant":
+            real_nearby = _fetch_real_nearby_restaurants(float(location["lat"]), float(location["lon"]), "restaurant")
+
+    if real_nearby:
+        return {
+            "kind": "food",
+            "title": f"🍜 ร้านจริงใกล้คุณ ({loc_label or 'GPS ปัจจุบัน'})",
+            "subtitle": f"🟢 ดึงพิกัดร้านจริงรอบตัวคุณ ({len(real_nearby)} ร้าน) — กดดูเมนูและราคาบน Google Maps / Wongnai ได้เลย",
+            "isLiveData": True,
+            "items": real_nearby,
+        }
+
+    if cat == "general" and len(custom_food) >= 2:
         price_hint = f"฿{max(50, budget - 60)} – ฿{budget}" if budget else "฿80 – ฿280"
         items = [
             {
-                "name": f"{dish_label} เรตติ้งสูงสุดใกล้ {area_text}",
-                "menu": f"ค้นหา {dish_label} ที่ใกล้พิกัดปัจจุบันที่สุด",
+                "name": f"{custom_food} เรตติ้งสูงสุด" + (f" ใกล้ {loc_label}" if loc_label else ""),
+                "menu": f"ค้นหา {custom_food} พร้อมรีวิวและราคาเมนูจริง",
                 "priceRange": price_hint,
                 "avgPrice": budget or 160,
-                "rating": "4.7+ ★",
-                "area": area_text,
-                "vibe": "เปิดดูระยะทางจริง รีวิว และราคาเมนูบน Google Maps จากตำแหน่งคุณ",
-            },
-            {
-                "name": f"รวมร้าน {dish_label} ย่าน {area_text} บน Wongnai",
-                "menu": f"รีวิว {dish_label} จากคนกินจริงในย่านนี้",
-                "priceRange": price_hint,
-                "avgPrice": budget or 180,
-                "rating": "รีวิว Wongnai",
-                "area": area_text,
-                "vibe": "เปรียบเทียบราคาและรีวิวก่อนไปหรือสั่งเดลิเวอรี",
+                "rating": "ค้นหาสด",
+                "area": loc_label or "ใกล้คุณ / Google Maps",
+                "vibe": "เปิดดูระยะทางจริง รีวิว และราคาเมนูบน Google Maps",
             },
         ]
     else:
         items = [dict(x) for x in FOOD_CATALOG[cat]]
 
-    # Enhance dynamically with Gemini if key is configured
     if gemini_fn:
         loc_hint = f" แถว {loc_label}" if loc_label else ""
         prompt = (
@@ -300,7 +362,7 @@ def recommend_food(
 
     return {
         "kind": "food",
-        "title": f"🍜 ร้านอาหารและราคา: {custom_food or 'ใกล้คุณ'}" + (f" ({loc_label})" if loc_label else ""),
+        "title": f"🍜 ร้านอาหารและราคา: {custom_food or 'แนะนำ'}" + (f" ({loc_label})" if loc_label else ""),
         "subtitle": f"คัดมาให้ตามคำขอ: \"{query}\"" + (f" (งบ ~฿{budget})" if budget else ""),
         "items": items,
     }

@@ -476,7 +476,7 @@
 
   <!-- Settings Modal -->
   <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto thin-scroll p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
         <h2 class="text-sm font-semibold">⚙️ ตั้งค่า Bosi (โบซี่)</h2>
         <button id="closeSettingsBtn" type="button" class="text-xs px-2 py-1 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] cursor-pointer">ปิด</button>
@@ -508,6 +508,27 @@
             <button id="testGeminiBtn" type="button" class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 cursor-pointer">ทดสอบคีย์</button>
           </div>
           <p id="geminiTestResult" class="hidden text-xs pt-1"></p>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">✈️ Amadeus GDS (ฟรี — ดูผังที่นั่งว่างจริง)</span>
+            <a href="https://developers.amadeus.com" target="_blank" rel="noopener" class="text-xs underline text-[var(--warning)]">สมัครฟรี ↗</a>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="amadeusIdInput" type="text" placeholder="Amadeus Client ID" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+            <input id="amadeusSecretInput" type="password" placeholder="Amadeus Client Secret" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">🏠 Home Assistant จริง (คุมไฟ/แอร์/กลอนจริง)</span>
+            <button id="testHaBtn" type="button" class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">เชื่อม &amp; ดึงอุปกรณ์</button>
+          </div>
+          <input id="haUrlInput" type="text" placeholder="Home Assistant URL (เช่น https://xxx.ui.nabu.casa)" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+          <input id="haTokenInput" type="password" placeholder="Long-Lived Access Token" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+          <p id="haTestResult" class="hidden text-xs"></p>
         </div>
       </div>
 
@@ -546,6 +567,12 @@
       passengerName: localStorage.getItem('bosi_name') || 'คุณ',
       parcelInstruction: localStorage.getItem('bosi_parcel') || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ ขอบคุณครับ',
       geminiApiKey: localStorage.getItem('bosi_gemini_key') || '',
+      amadeusClientId: localStorage.getItem('bosi_amadeus_id') || '',
+      amadeusClientSecret: localStorage.getItem('bosi_amadeus_secret') || '',
+      haUrl: localStorage.getItem('bosi_ha_url') || '',
+      haToken: localStorage.getItem('bosi_ha_token') || '',
+      haLiveDevices: [],
+      realSeatMap: null,
       seatPreference: localStorage.getItem('bosi_seat_pref') || 'aisle',
       memories: (() => {
         try {
@@ -1034,24 +1061,6 @@
     function renderFlightWorkspace() {
       const b = state.pendingBooking;
       if (!b || b.type !== 'flight') return;
-      const seatRows = [13, 14, 15];
-      const cols = ['A', 'B', 'C', '', 'D', 'E', 'F'];
-      const takenSeats = new Set(['13A', '13C', '14B', '14F', '15D']);
-
-      const seatMapHtml = seatRows.map(row => {
-        const cells = cols.map(col => {
-          if (!col) return `<div class="w-4 text-center text-xs text-[var(--muted-foreground)] font-mono">${row}</div>`;
-          const code = row + col;
-          const isSelected = b.seat === code;
-          const isTaken = takenSeats.has(code);
-          const isMiddle = col === 'B' || col === 'E';
-          let cls = 'bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer';
-          if (isTaken) cls = 'bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-45 cursor-not-allowed';
-          if (isSelected) cls = 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold border border-[var(--primary)] cursor-pointer';
-          return `<button type="button" ${isTaken ? 'disabled' : `onclick="selectSeat('${code}')"`} title="${isMiddle ? 'ที่นั่งตรงกลาง (ถูกกว่า ฿650)' : (col === 'A' || col === 'F' ? 'ริมหน้าต่าง' : 'ริมทางเดิน')}" class="h-8 rounded-md text-xs font-mono transition ${cls}">${code}</button>`;
-        }).join('');
-        return `<div class="grid grid-cols-7 gap-1.5 items-center">${cells}</div>`;
-      }).join('');
 
       const flightsHtml = b.flights.map((f, idx) => {
         const active = b.selectedFlightIdx === idx;
@@ -1114,14 +1123,91 @@
           </div>
           <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="font-semibold">แผนผังที่นั่ง (คลิกเปลี่ยนได้)</span>
-              <span class="text-[var(--muted-foreground)]">A/F = หน้าต่าง • C/D = ทางเดิน • B/E = กลาง (-฿650)</span>
+              <span class="font-semibold">💺 ผังที่นั่งจริงของเครื่องบิน (Amadeus GDS)</span>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="loadRealSeatMap()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">🔄 ดึงที่นั่งว่างจริง</button>
+                <a href="https://seatmaps.com/airlines/" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)]">ดูผังรุ่นเครื่อง ↗</a>
+              </div>
             </div>
-            <div class="max-w-xs mx-auto space-y-1.5">${seatMapHtml}</div>
+            <div id="realSeatMapContainer" class="text-xs text-[var(--muted-foreground)] space-y-2">
+              ${renderRealSeatMapHtml(b)}
+            </div>
           </div>
         </div>
       `;
     }
+
+    function renderRealSeatMapHtml(b) {
+      const sm = state.realSeatMap;
+      if (sm && sm.ok && Array.isArray(sm.rows) && sm.rows.length > 0 && sm.origin === (b.originCode || "BKK") && sm.destination === b.destCode && sm.dateIso === b.dateIso) {
+        const rowsHtml = sm.rows.map(row => `
+          <div class="flex flex-wrap justify-center gap-1">
+            ${row.map(s => {
+              const avail = s.status === "AVAILABLE";
+              const selected = b.seat === s.number;
+              const cls = selected
+                ? "bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold border border-[var(--primary)] cursor-pointer"
+                : (avail
+                  ? "bg-[var(--content)] text-[var(--foreground)] border border-[var(--success)] hover:opacity-85 cursor-pointer"
+                  : "bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-40 cursor-not-allowed");
+              const tip = avail ? `${s.number} ว่าง${s.price ? ` (+${s.price} ${s.currency})` : ""}` : `${s.number} ไม่ว่าง (${s.status})`;
+              return `<button type="button" ${avail ? `onclick="selectRealSeat('${escapeHtml(s.number)}')"` : "disabled"} title="${escapeHtml(tip)}" class="w-9 h-8 rounded text-xs font-mono ${cls}">${escapeHtml(s.number)}</button>`;
+            }).join("")}
+          </div>
+        `).join("");
+        return `
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--success)] font-medium">
+            <span>🟢 ผังที่นั่งจริง: เที่ยวบิน ${escapeHtml(sm.flightCode)} (เครื่อง ${escapeHtml(sm.aircraft || "-")}) • ว่าง ${sm.availableCount}/${sm.totalSeats} ที่นั่ง</span>
+            <span>${escapeHtml(sm.source)}</span>
+          </div>
+          <div class="space-y-1.5 pt-1">${rowsHtml}</div>
+        `;
+      }
+      return `
+        <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 space-y-1.5">
+          <div>🧠 ความจำของคุณ: <strong>${b.seatType === "window" ? "ชอบริมหน้าต่าง (Window)" : "ชอบริมทางเดิน (Aisle) ไม่เอาตรงกลาง"}</strong></div>
+          <div>กดปุ่ม <strong>"🔄 ดึงที่นั่งว่างจริง"</strong> ด้านบนเพื่อดึงผังที่นั่งจริงจากระบบสายการบิน <strong>Amadeus GDS</strong> (สมัครคีย์ฟรีที่ <a href="https://developers.amadeus.com" target="_blank" rel="noopener" class="underline text-[var(--warning)]">developers.amadeus.com</a> แล้วใส่ในปุ่ม ⚙️ ตั้งค่า ได้เลยครับ)</div>
+        </div>
+      `;
+    }
+
+    window.selectRealSeat = function(num) {
+      if (!state.pendingBooking) return;
+      state.pendingBooking.seat = num;
+      addTrace(`เลือกที่นั่งจริงจาก Amadeus: ${num}`);
+      renderFlightWorkspace();
+    };
+
+    window.loadRealSeatMap = async function() {
+      const b = state.pendingBooking;
+      if (!b || b.type !== "flight") return;
+      const box = document.getElementById("realSeatMapContainer");
+      if (box) box.innerHTML = `<div class="py-3 text-center">⏳ กำลังดึงผังที่นั่งจริงจาก Amadeus GDS (${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} วันที่ ${escapeHtml(b.dateIso)})...</div>`;
+      try {
+        const res = await apiFetch("/api/agent/seatmap", {
+          method: "POST",
+          body: JSON.stringify({
+            origin: b.originCode || "BKK",
+            destination: b.destCode,
+            date_iso: b.dateIso,
+            amadeus_client_id: state.amadeusClientId || null,
+            amadeus_client_secret: state.amadeusClientSecret || null
+          })
+        });
+        if (res && res.ok) {
+          state.realSeatMap = res;
+          addTrace(`ดึงผังที่นั่งจริงสำเร็จ: ${res.flightCode} ว่าง ${res.availableCount} ที่นั่ง`);
+          renderFlightWorkspace();
+          return;
+        }
+        const errMsg = res?.error === "missing_credentials"
+          ? "ยังไม่ได้ใส่ Amadeus Client ID / Secret — กดปุ่ม ⚙️ ตั้งค่า มุมขวาบนเพื่อใส่คีย์ Amadeus ฟรีได้เลยครับ"
+          : (res?.error || "ไม่สามารถดึงผังที่นั่งได้");
+        if (box) box.innerHTML = `<div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 text-[var(--warning)]">⚠️ ${escapeHtml(errMsg)}</div>`;
+      } catch (_) {
+        if (box) box.innerHTML = `<div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 text-[var(--error)]">❌ เชื่อมต่อเซิร์ฟเวอร์ดึงผังที่นั่งไม่สำเร็จ</div>`;
+      }
+    };
 
     window.selectSeat = function(code) {
       if (!state.pendingBooking || state.pendingBooking.type !== 'flight') return;
@@ -1141,8 +1227,7 @@
       state.pendingBooking.flightNo = f.id;
       state.pendingBooking.airline = f.airline;
       state.pendingBooking.depart = f.depart;
-      const isMiddle = ['B', 'E'].includes(state.pendingBooking.seat.slice(-1));
-      state.pendingBooking.price = isMiddle ? f.price - 650 : f.price;
+      state.pendingBooking.price = f.price;
       addTrace(`เปลี่ยนเที่ยวบินเป็น ${f.airline} ${f.id} เวลา ${f.depart} น.`);
       renderFlightWorkspace();
     };
@@ -1259,8 +1344,8 @@
               <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${escapeHtml(h.room)} • ยกเลิกฟรี</div>
             </div>
             <div class="text-right">
-              <div class="text-sm font-semibold tabular-nums">฿${total.toLocaleString()}</div>
-              <div class="text-xs text-[var(--muted-foreground)]">฿${h.pricePerNight.toLocaleString()}/คืน × ${b.nights} คืน</div>
+              <div class="text-sm font-semibold tabular-nums">${h.pricePerNight > 0 ? "฿" + total.toLocaleString() : "เช็กราคาสด"}</div>
+              <div class="text-xs text-[var(--muted-foreground)]">${h.pricePerNight > 0 ? `฿${h.pricePerNight.toLocaleString()}/คืน × ${b.nights} คืน` : "กดเปิด Agoda / Booking.com"}</div>
             </div>
           </button>
         `;
@@ -1291,7 +1376,7 @@
           </div>
           ${b.liveLinks ? `
           <div class="rounded-xl border border-[var(--primary)] bg-[var(--card)] p-3.5 space-y-2">
-            <div class="text-xs font-semibold">🏨 เปิดเช็กราคาและจองที่พักจริงใน ${escapeHtml(b.city)} (${escapeHtml(b.date)})</div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs"><span class="font-semibold">🏨 ที่พักจริงใน ${escapeHtml(b.city)} (${escapeHtml(b.date)})</span><span class="${b.isLivePrice ? "text-[var(--success)] font-semibold" : "text-[var(--muted-foreground)]"}">${escapeHtml(b.priceSource || "")}</span></div>
             <div class="flex flex-wrap gap-2">
               <a href="${escapeHtml(b.liveLinks.agoda)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">🏨 Agoda (ราคาจริง) ↗</a>
               <a href="${escapeHtml(b.liveLinks.booking)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85">🛏️ Booking.com ↗</a>
@@ -1469,6 +1554,23 @@
     }
 
     window.toggleDevice = async function(id) {
+      const liveDev = state.devices.find(d => d.id === id && d.live);
+      if (liveDev && state.haUrl && state.haToken) {
+        const nextOn = !liveDev.on;
+        try {
+          const r = await apiFetch("/api/smarthome/ha-toggle", {
+            method: "POST",
+            body: JSON.stringify({ entity_id: id, turn_on: nextOn, ha_url: state.haUrl, ha_token: state.haToken })
+          });
+          if (r && r.ok) {
+            liveDev.on = nextOn;
+            liveDev.detail = `สั่งงานจริงแล้ว (${r.service})`;
+            addTrace(`สั่งงาน Home Assistant จริง: ${liveDev.name} → ${r.service}`);
+            renderSmartHome();
+            return;
+          }
+        } catch (_) {}
+      }
       if (state.backendOnline) {
         try {
           const res = await apiFetch(`/api/smarthome/device/${id}/toggle`, { method: 'POST' });
@@ -2373,6 +2475,14 @@
       el.parcelDropInput.value = state.parcelInstruction;
       el.backendUrlInput.value = state.backendUrl;
       el.geminiKeyInput.value = state.geminiApiKey;
+      const amId = document.getElementById("amadeusIdInput");
+      const amSec = document.getElementById("amadeusSecretInput");
+      const haU = document.getElementById("haUrlInput");
+      const haT = document.getElementById("haTokenInput");
+      if (amId) amId.value = state.amadeusClientId;
+      if (amSec) amSec.value = state.amadeusClientSecret;
+      if (haU) haU.value = state.haUrl;
+      if (haT) haT.value = state.haToken;
       el.settingsModal.classList.remove('hidden');
     });
     el.closeSettingsBtn.addEventListener('click', () => el.settingsModal.classList.add('hidden'));
@@ -2402,6 +2512,42 @@
         }
       });
     }
+    const testHaBtn = document.getElementById("testHaBtn");
+    const haTestResult = document.getElementById("haTestResult");
+    if (testHaBtn && haTestResult) {
+      testHaBtn.addEventListener("click", async () => {
+        const haUrl = (document.getElementById("haUrlInput")?.value || "").trim();
+        const haToken = (document.getElementById("haTokenInput")?.value || "").trim();
+        haTestResult.classList.remove("hidden");
+        haTestResult.className = "text-xs text-[var(--muted-foreground)]";
+        haTestResult.textContent = "กำลังเชื่อมต่อ Home Assistant...";
+        try {
+          const res = await apiFetch("/api/smarthome/ha-connect", {
+            method: "POST",
+            body: JSON.stringify({ ha_url: haUrl, ha_token: haToken })
+          });
+          if (res && res.ok) {
+            state.haUrl = haUrl;
+            state.haToken = haToken;
+            localStorage.setItem("bosi_ha_url", haUrl);
+            localStorage.setItem("bosi_ha_token", haToken);
+            if (Array.isArray(res.devices) && res.devices.length > 0) {
+              state.devices = res.devices;
+              renderSmartHome();
+            }
+            haTestResult.className = "text-xs text-[var(--success)] font-medium";
+            haTestResult.textContent = `✅ เชื่อมต่อสำเร็จ! ดึงอุปกรณ์จริงในบ้านได้ ${res.count} ชิ้น`;
+            addTrace(`เชื่อมต่อ Home Assistant จริงสำเร็จ (${res.count} อุปกรณ์)`);
+          } else {
+            haTestResult.className = "text-xs text-[var(--error)]";
+            haTestResult.textContent = `❌ ${res?.error || "เชื่อมต่อไม่สำเร็จ"}`;
+          }
+        } catch (_) {
+          haTestResult.className = "text-xs text-[var(--error)]";
+          haTestResult.textContent = "❌ ติดต่อ Home Assistant ไม่ได้";
+        }
+      });
+    }
     el.saveSettingsBtn.addEventListener('click', async () => {
       state.passengerName = el.passengerNameInput.value.trim() || 'คุณ';
       state.parcelInstruction = el.parcelDropInput.value.trim() || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ';
@@ -2411,6 +2557,14 @@
       localStorage.setItem('bosi_parcel', state.parcelInstruction);
       localStorage.setItem('bosi_backend_url', state.backendUrl);
       localStorage.setItem('bosi_gemini_key', state.geminiApiKey);
+      const amId = document.getElementById("amadeusIdInput");
+      const amSec = document.getElementById("amadeusSecretInput");
+      const haU = document.getElementById("haUrlInput");
+      const haT = document.getElementById("haTokenInput");
+      if (amId) { state.amadeusClientId = amId.value.trim(); localStorage.setItem("bosi_amadeus_id", state.amadeusClientId); }
+      if (amSec) { state.amadeusClientSecret = amSec.value.trim(); localStorage.setItem("bosi_amadeus_secret", state.amadeusClientSecret); }
+      if (haU) { state.haUrl = haU.value.trim(); localStorage.setItem("bosi_ha_url", state.haUrl); }
+      if (haT) { state.haToken = haT.value.trim(); localStorage.setItem("bosi_ha_token", state.haToken); }
       if (state.backendOnline) {
         try {
           await apiFetch('/api/preferences', {
