@@ -1,0 +1,210 @@
+"""FastAPI Backend Server for Bosi — Thai AI Desk Robot."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, PlainTextResponse
+from pydantic import BaseModel
+
+from .browser_agent import BosiBrowserAgent
+from .config import BASE_DIR, settings
+from .llm import BosiBrain
+from .memory import BosiMemoryStore
+from .smarthome import SmartHomeController
+from .voice import synthesize_thai_mp3
+
+app = FastAPI(title="Bosi Thai AI Desk Robot API", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+store = BosiMemoryStore()
+agent = BosiBrowserAgent(store)
+smarthome = SmartHomeController(store)
+brain = BosiBrain(store, agent, smarthome)
+
+
+class ChatRequest(BaseModel):
+    message: str
+
+
+class ApproveRequest(BaseModel):
+    seat: str | None = None
+    selectedIdx: int | None = None
+
+
+class MemoryCreateRequest(BaseModel):
+    text: str
+    tag: str = "กำหนดเอง"
+
+
+class PreferenceUpdateRequest(BaseModel):
+    user_name: str | None = None
+    seat_preference: str | None = None
+    parcel_instruction: str | None = None
+
+
+class AwayRequest(BaseModel):
+    days: int = 7
+
+
+class DoorbellRequest(BaseModel):
+    courier_msg: str = "สวัสดีครับ มีพัสดุมาส่งห้อง 3B ครับ"
+
+
+class TtsRequest(BaseModel):
+    text: str
+    voice: str | None = None
+
+
+@app.get("/", include_in_schema=False)
+def serve_frontend() -> FileResponse:
+    for rel in ("public/index.html", "frontend/index.html"):
+        index_file = BASE_DIR / rel
+        if index_file.exists():
+            return FileResponse(index_file)
+    raise HTTPException(status_code=404, detail="Frontend index.html not found")
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "assistant": settings.assistant_name,
+        "geminiConfigured": bool(settings.gemini_api_key),
+        "ollamaConfigured": bool(settings.ollama_model),
+        "homeAssistantConnected": smarthome.home_assistant_connected,
+        "liveBrowserScrape": settings.browser_live_scrape,
+    }
+
+
+@app.get("/api/state")
+def get_full_state() -> dict[str, Any]:
+    return {
+        "assistant": settings.assistant_name,
+        "emotion": brain.last_emotion,
+        "preferences": store.get_preferences(),
+        "memories": store.list_memories(),
+        "bookings": store.list_bookings(),
+        "pendingBooking": agent.pending_booking,
+        "smarthome": smarthome.get_state(),
+    }
+
+
+@app.post("/api/chat")
+async def chat(req: ChatRequest) -> dict[str, Any]:
+    return await brain.process_message(req.message)
+
+
+@app.post("/api/agent/approve")
+def approve_booking(req: ApproveRequest) -> dict[str, Any]:
+    confirmed = agent.approve_pending(seat=req.seat, selected_idx=req.selectedIdx)
+    if not confirmed:
+        raise HTTPException(status_code=404, detail="ไม่มีรายการจองที่รออนุมัติ")
+    brain.last_emotion = "happy"
+    return {"booking": confirmed, "bookings": store.list_bookings()}
+
+
+@app.post("/api/agent/cancel")
+def cancel_booking() -> dict[str, Any]:
+    cancelled = agent.cancel_pending()
+    brain.last_emotion = "idle"
+    return {"cancelled": cancelled}
+
+
+@app.get("/api/calendar/{ref_code}.ics")
+def download_ics(ref_code: str) -> Response:
+    ics = agent.generate_ics(ref_code)
+    if not ics:
+        raise HTTPException(status_code=404, detail="ไม่พบรหัสการจอง")
+    return PlainTextResponse(
+        content=ics,
+        media_type="text/calendar",
+        headers={"Content-Disposition": f'attachment; filename="bosi-{ref_code}.ics"'},
+    )
+
+
+@app.get("/api/memories")
+def list_memories() -> dict[str, Any]:
+    return {"memories": store.list_memories(), "preferences": store.get_preferences()}
+
+
+@app.post("/api/memories")
+def create_memory(req: MemoryCreateRequest) -> dict[str, Any]:
+    item = store.add_memory(req.text, req.tag)
+    return {"memory": item, "memories": store.list_memories()}
+
+
+@app.delete("/api/memories/{memory_id}")
+def remove_memory(memory_id: str) -> dict[str, Any]:
+    deleted = store.delete_memory(memory_id)
+    return {"deleted": deleted, "memories": store.list_memories()}
+
+
+@app.put("/api/preferences")
+def update_preferences(req: PreferenceUpdateRequest) -> dict[str, Any]:
+    if req.user_name:
+        store.set_preference("user_name", req.user_name.strip())
+    if req.seat_preference in ("aisle", "window"):
+        store.set_preference("seat_preference", req.seat_preference)
+    if req.parcel_instruction:
+        store.set_preference("parcel_instruction", req.parcel_instruction.strip())
+    return {"preferences": store.get_preferences(), "memories": store.list_memories()}
+
+
+@app.get("/api/smarthome")
+def get_smarthome() -> dict[str, Any]:
+    return smarthome.get_state()
+
+
+@app.post("/api/smarthome/device/{device_id}/toggle")
+def toggle_device(device_id: str) -> dict[str, Any]:
+    dev = smarthome.toggle_device(device_id)
+    if not dev:
+        raise HTTPException(status_code=404, detail="ไม่พบอุปกรณ์")
+    return {"device": dev, "smarthome": smarthome.get_state()}
+
+
+@app.post("/api/smarthome/away")
+def start_away(req: AwayRequest) -> dict[str, Any]:
+    brain.last_emotion = "away"
+    return smarthome.activate_away_mode(req.days)
+
+
+@app.post("/api/smarthome/welcome")
+def welcome() -> dict[str, Any]:
+    brain.last_emotion = "love"
+    return smarthome.welcome_home()
+
+
+@app.post("/api/doorbell/event")
+def doorbell_event(req: DoorbellRequest) -> dict[str, Any]:
+    brain.last_emotion = "speaking"
+    return smarthome.handle_doorbell(req.courier_msg)
+
+
+@app.post("/api/tts")
+async def tts_thai(req: TtsRequest) -> Response:
+    audio = await synthesize_thai_mp3(req.text, req.voice)
+    if audio is None:
+        raise HTTPException(status_code=501, detail="edge-tts ยังไม่ได้ติดตั้ง (ใช้เสียงเบราว์เซอร์แทนได้)")
+    return Response(content=audio, media_type="audio/mpeg")
+
+
+@app.get("/api/hardware/state")
+def hardware_sync() -> dict[str, Any]:
+    """Lightweight endpoint polled by ESP32 / Raspberry Pi OLED desk robot."""
+    return {
+        "name": settings.assistant_name,
+        "emotion": brain.last_emotion,
+        "awayMode": smarthome.away_mode,
+        "awayDays": smarthome.away_days,
+    }

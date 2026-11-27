@@ -1,0 +1,82 @@
+"""Automated tests for Bosi Thai AI Desk Robot Backend."""
+from __future__ import annotations
+
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.browser_agent import BosiBrowserAgent
+from backend.llm import BosiBrain
+from backend.memory import BosiMemoryStore
+from backend.smarthome import SmartHomeController
+
+
+class TestBosiBackend(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmpdir.name) / "test_bosi.db"
+        self.store = BosiMemoryStore(self.db_path)
+        self.agent = BosiBrowserAgent(self.store)
+        self.smarthome = SmartHomeController(self.store)
+        self.brain = BosiBrain(self.store, self.agent, self.smarthome)
+
+    def tearDown(self) -> None:
+        self.tmpdir.cleanup()
+
+    def test_memory_and_seat_preference_respected(self) -> None:
+        # Default seat preference is aisle -> 14C
+        res1 = asyncio.run(self.brain.process_message("จองตั๋วเครื่องบินไปแวนคูเวอร์ เช้าวันศุกร์"))
+        self.assertEqual(res1["action"], "booking_draft")
+        self.assertEqual(res1["draft"]["seat"], "14C")
+        self.assertEqual(res1["draft"]["destCode"], "YVR")
+        self.assertTrue(res1["draft"]["requiresApproval"])
+
+        # Confirm booking
+        res2 = asyncio.run(self.brain.process_message("จองเลย"))
+        self.assertEqual(res2["action"], "booking_confirmed")
+        ref = res2["booking"]["refCode"]
+        ics = self.agent.generate_ics(ref)
+        self.assertIsNotNone(ics)
+        self.assertIn("BEGIN:VCALENDAR", ics)
+        self.assertIn("Bosi Thai Assistant", ics)
+
+        # Teach Bosi window seat preference
+        mem_res = asyncio.run(self.brain.process_message("จำไว้ว่าฉันชอบริมหน้าต่าง"))
+        self.assertEqual(mem_res["action"], "memory_updated")
+
+        # Next flight should select window seat 14A
+        res3 = asyncio.run(self.brain.process_message("จองตั๋วไปโตเกียว"))
+        self.assertEqual(res3["draft"]["seat"], "14A")
+        self.assertEqual(res3["draft"]["destCode"], "NRT")
+
+    def test_hotel_and_restaurant_booking(self) -> None:
+        h = asyncio.run(self.brain.process_message("จองโรงแรมเชียงใหม่ 3 คืน"))
+        self.assertEqual(h["action"], "booking_draft")
+        self.assertEqual(h["draft"]["nights"], 3)
+
+        c = asyncio.run(self.brain.process_message("ยกเลิก"))
+        self.assertEqual(c["action"], "booking_cancelled")
+        self.assertIsNone(self.agent.pending_booking)
+
+        r = asyncio.run(self.brain.process_message("จองร้านอาหารญี่ปุ่น 4 ที่"))
+        self.assertEqual(r["draft"]["guests"], 4)
+
+    def test_away_mode_doorbell_and_welcome_home(self) -> None:
+        away = asyncio.run(self.brain.process_message("จะไม่อยู่บ้าน 7 วัน เปิดโหมดเฝ้าบ้าน"))
+        self.assertEqual(away["action"], "away_mode")
+        self.assertTrue(away["smarthome"]["awayMode"])
+        self.assertEqual(away["smarthome"]["awayDays"], 7)
+
+        bell = asyncio.run(self.brain.process_message("มีคนส่งพัสดุกดกริ่ง"))
+        self.assertEqual(bell["action"], "doorbell")
+        self.assertGreaterEqual(len(bell["smarthome"]["doorbellLogs"]), 1)
+
+        home = asyncio.run(self.brain.process_message("กลับมาแล้ว คิดถึงมั้ย"))
+        self.assertEqual(home["action"], "welcome_home")
+        self.assertEqual(home["emotion"], "love")
+        self.assertFalse(home["smarthome"]["awayMode"])
+
+
+if __name__ == "__main__":
+    unittest.main()
