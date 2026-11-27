@@ -110,6 +110,19 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
     )
 
 
+class GeminiTestRequest(BaseModel):
+    gemini_api_key: str | None = None
+
+
+@app.post("/api/test-gemini")
+def test_gemini(req: GeminiTestRequest) -> dict[str, Any]:
+    reply, status = brain.probe_gemini(
+        user_text="สวัสดี ตอบสั้นๆ ว่าพร้อมคุยแล้วครับ",
+        api_key_override=req.gemini_api_key,
+    )
+    return {"ok": reply is not None, "status": status, "reply": reply}
+
+
 @app.post("/api/agent/approve")
 def approve_booking(req: ApproveRequest) -> dict[str, Any]:
     confirmed = agent.approve_pending(seat=req.seat, selected_idx=req.selectedIdx)

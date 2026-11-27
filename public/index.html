@@ -471,7 +471,11 @@
             <label for="geminiKeyInput" class="block font-medium">Gemini API Key (ฟรี — คุยได้ทุกเรื่อง)</label>
             <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-xs underline text-[var(--warning)]">ขอคีย์ฟรีที่นี่ ↗</a>
           </div>
-          <input id="geminiKeyInput" type="password" placeholder="วาง AIza... (ถ้าไม่ใส่จะใช้สมองออฟไลน์ฟรีในตัว)" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+          <div class="flex items-center gap-2">
+            <input id="geminiKeyInput" type="password" placeholder="วาง AQ... หรือ AIza..." class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+            <button id="testGeminiBtn" type="button" class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 cursor-pointer">ทดสอบคีย์</button>
+          </div>
+          <p id="geminiTestResult" class="hidden text-xs pt-1"></p>
         </div>
       </div>
 
@@ -1858,6 +1862,32 @@
       el.settingsModal.classList.remove('hidden');
     });
     el.closeSettingsBtn.addEventListener('click', () => el.settingsModal.classList.add('hidden'));
+    const testGeminiBtn = document.getElementById("testGeminiBtn");
+    const geminiTestResult = document.getElementById("geminiTestResult");
+    if (testGeminiBtn && geminiTestResult) {
+      testGeminiBtn.addEventListener("click", async () => {
+        const key = el.geminiKeyInput.value.trim();
+        geminiTestResult.classList.remove("hidden");
+        geminiTestResult.className = "text-xs pt-1 text-[var(--muted-foreground)]";
+        geminiTestResult.textContent = "กำลังทดสอบการเชื่อมต่อ Gemini...";
+        try {
+          const res = await apiFetch("/api/test-gemini", {
+            method: "POST",
+            body: JSON.stringify({ gemini_api_key: key || null })
+          });
+          if (res && res.ok) {
+            geminiTestResult.className = "text-xs pt-1 text-[var(--success)] font-medium";
+            geminiTestResult.textContent = `✅ เชื่อมต่อสำเร็จ (${res.status}) — "${res.reply}"`;
+          } else {
+            geminiTestResult.className = "text-xs pt-1 text-[var(--error)]";
+            geminiTestResult.textContent = `❌ เชื่อมต่อไม่สำเร็จ: ${res?.status || "ไม่พบคีย์"}`;
+          }
+        } catch (err) {
+          geminiTestResult.className = "text-xs pt-1 text-[var(--error)]";
+          geminiTestResult.textContent = "❌ ไม่สามารถติดต่อเซิร์ฟเวอร์ทดสอบคีย์ได้";
+        }
+      });
+    }
     el.saveSettingsBtn.addEventListener('click', async () => {
       state.passengerName = el.passengerNameInput.value.trim() || 'คุณธนัท';
       state.parcelInstruction = el.parcelDropInput.value.trim() || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ';

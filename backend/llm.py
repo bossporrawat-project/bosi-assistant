@@ -36,13 +36,26 @@ class BosiBrain:
         history: list[dict[str, str]] | None = None,
         api_key_override: str | None = None,
     ) -> str | None:
+        text_reply, _ = self.probe_gemini(
+            user_text=user_text,
+            system_context=system_context,
+            history=history,
+            api_key_override=api_key_override,
+        )
+        return text_reply
+
+    def probe_gemini(
+        self,
+        user_text: str,
+        system_context: str = "ตอบสั้นๆ ภาษาไทยว่า พร้อมใช้งานแล้วครับ",
+        history: list[dict[str, str]] | None = None,
+        api_key_override: str | None = None,
+    ) -> tuple[str | None, str]:
+        """Try Gemini via AI Studio first, then Vertex AI Express for AQ.* keys."""
         api_key = (api_key_override or "").strip() or settings.gemini_api_key
         if not api_key:
-            return None
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.gemini_model}:generateContent?key={api_key}"
-        )
+            return None, "missing_key"
+
         contents: list[dict[str, Any]] = []
         for turn in (history or [])[-8:]:
             role = "user" if turn.get("role") == "user" else "model"
@@ -56,18 +69,48 @@ class BosiBrain:
             "contents": contents,
             "generationConfig": {"temperature": 0.8, "maxOutputTokens": 300},
         }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        except (urllib.error.URLError, KeyError, IndexError, ValueError):
-            return None
+        payload = json.dumps(body).encode("utf-8")
+
+        endpoints = [
+            (
+                "ai_studio",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent",
+            )
+        ]
+        if api_key.startswith("AQ."):
+            endpoints.append(
+                (
+                    "vertex_express",
+                    f"https://aiplatform.googleapis.com/v1/publishers/google/models/{settings.gemini_model}:generateContent",
+                )
+            )
+
+        last_err = "unknown_error"
+        for surface, url in endpoints:
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    reply = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    return reply, f"ok:{surface}"
+            except urllib.error.HTTPError as e:
+                try:
+                    err_body = e.read().decode("utf-8", errors="ignore")[:220]
+                except Exception:
+                    err_body = str(e)
+                last_err = f"HTTP {e.code} ({surface}): {err_body}"
+            except (urllib.error.URLError, KeyError, IndexError, ValueError) as e:
+                last_err = f"error ({surface}): {e}"
+
+        return None, last_err
 
     def _call_ollama(
         self,
