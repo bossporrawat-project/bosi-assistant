@@ -1,16 +1,20 @@
-"""Bosi Thai AI Brain — routes intents and calls Gemini Free Tier or local Ollama when configured."""
+"""Bosi Thai AI Brain — multi-turn conversational Thai AI with Gemini Free Tier, Ollama, and rich built-in Thai dialogue."""
 from __future__ import annotations
 
 import json
+import random
 import re
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .browser_agent import BosiBrowserAgent
 from .config import settings
 from .memory import BosiMemoryStore
 from .smarthome import SmartHomeController
+
+BKK_TZ = timezone(timedelta(hours=7))
 
 
 class BosiBrain:
@@ -25,17 +29,32 @@ class BosiBrain:
         self.smarthome = smarthome
         self.last_emotion = "idle"
 
-    def _call_gemini(self, user_text: str, system_context: str) -> str | None:
-        if not settings.gemini_api_key:
+    def _call_gemini(
+        self,
+        user_text: str,
+        system_context: str,
+        history: list[dict[str, str]] | None = None,
+        api_key_override: str | None = None,
+    ) -> str | None:
+        api_key = (api_key_override or "").strip() or settings.gemini_api_key
+        if not api_key:
             return None
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.gemini_model}:generateContent?key={settings.gemini_api_key}"
+            f"{settings.gemini_model}:generateContent?key={api_key}"
         )
+        contents: list[dict[str, Any]] = []
+        for turn in (history or [])[-8:]:
+            role = "user" if turn.get("role") == "user" else "model"
+            txt = (turn.get("text") or "").strip()
+            if txt:
+                contents.append({"role": role, "parts": [{"text": txt}]})
+        contents.append({"role": "user", "parts": [{"text": user_text}]})
+
         body = {
-            "contents": [
-                {"parts": [{"text": f"{system_context}\n\nผู้ใช้พูดว่า: {user_text}"}]}
-            ]
+            "system_instruction": {"parts": [{"text": system_context}]},
+            "contents": contents,
+            "generationConfig": {"temperature": 0.8, "maxOutputTokens": 300},
         }
         req = urllib.request.Request(
             url,
@@ -44,21 +63,27 @@ class BosiBrain:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=12) as resp:
+            with urllib.request.urlopen(req, timeout=15) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 return data["candidates"][0]["content"]["parts"][0]["text"].strip()
         except (urllib.error.URLError, KeyError, IndexError, ValueError):
             return None
 
-    def _call_ollama(self, user_text: str, system_context: str) -> str | None:
+    def _call_ollama(
+        self,
+        user_text: str,
+        system_context: str,
+        history: list[dict[str, str]] | None = None,
+    ) -> str | None:
         if not settings.ollama_model:
             return None
         url = f"{settings.ollama_url.rstrip('/')}/api/generate"
-        body = {
-            "model": settings.ollama_model,
-            "prompt": f"{system_context}\n\nผู้ใช้พูดว่า: {user_text}\nBosi:",
-            "stream": False,
-        }
+        hist_text = "\n".join(
+            f"{'ผู้ใช้' if h.get('role') == 'user' else 'Bosi'}: {h.get('text', '')}"
+            for h in (history or [])[-6:]
+        )
+        prompt = f"{system_context}\n\n{hist_text}\nผู้ใช้: {user_text}\nBosi:"
+        body = {"model": settings.ollama_model, "prompt": prompt, "stream": False}
         req = urllib.request.Request(
             url,
             data=json.dumps(body).encode("utf-8"),
@@ -72,7 +97,110 @@ class BosiBrain:
         except (urllib.error.URLError, ValueError):
             return None
 
-    async def process_message(self, raw_text: str) -> dict[str, Any]:
+    def _natural_thai_reply(self, text: str, lower: str, user_name: str) -> tuple[str, str]:
+        """Rich built-in Thai conversational responses when no external LLM key is set."""
+        now_bkk = datetime.now(BKK_TZ)
+        thai_days = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"]
+
+        # Greetings & small talk
+        if re.search(r"(กินข้าวยัง|กินอะไรยัง|หิวมั้ย|หิวไหม)", lower):
+            return (
+                f"ผมเป็นหุ่นยนต์กินแค่ไฟฟ้าครับ ฮ่าๆ แต่ {user_name} ทานอะไรรึยังครับ? ถ้าหิวบอก Bosi ช่วยจองร้านอาหารให้ได้เลยนะ",
+                "happy",
+            )
+        if re.search(r"(สบายดีมั้ย|สบายดีไหม|เป็นไงบ้าง|ทำอะไรอยู่|ทำไรอยู่)", lower):
+            return (
+                f"สบายดีมากครับ! กำลังนั่งเฝ้าโต๊ะรอคุยกับ {user_name} อยู่เลย วันนี้เป็นยังไงบ้างครับ?",
+                "happy",
+            )
+        if re.search(r"^(หวัดดี|สวัสดี|ดีครับ|ดีจ้า|ฮัลโหล|โย่ว|โบซี่|โบซี|bosi|hi|hello)", lower):
+            return (
+                f"สวัสดีครับ {user_name}! ผม Bosi (โบซี่) พร้อมคุยแล้วครับ วันนี้อยากคุยเล่น หรือให้ช่วยจองตั๋ว จองโรงแรม หรือดูแลบ้านดีครับ?",
+                "happy",
+            )
+
+        # Identity & capabilities
+        if any(k in lower for k in ["ชื่ออะไร", "คุณคือใคร", "นายคือใคร", "เธอคือใคร"]):
+            return (
+                "ผมชื่อ Bosi (โบซี่) ครับ เป็นหุ่นยนต์ AI ตั้งโต๊ะผู้ช่วยส่วนตัวของคุณ คุยภาษาไทยได้ จองตั๋วเครื่องบิน/โรงแรม/ร้านอาหารได้ จำความชอบคุณได้ และเฝ้าบ้านแทนตอนไม่อยู่ได้ครับ",
+                "happy",
+            )
+        if any(k in lower for k in ["ทำอะไรได้บ้าง", "ช่วยอะไรได้บ้าง", "มีฟีเจอร์อะไร"]):
+            return (
+                "Bosi ทำได้หลายอย่างเลยครับ:\n1. คุยโต้ตอบภาษาไทยทั้งพิมพ์และเสียง\n2. จองตั๋วเครื่องบิน โรงแรม และร้านอาหาร (หยุดรออนุมัติก่อนจ่ายทุกครั้ง)\n3. จำความชอบส่วนตัว เช่น ที่นั่งริมทางเดิน/ริมหน้าต่าง\n4. เปิดโหมดเฝ้าบ้าน คุมไฟ แอร์ รดน้ำต้นไม้ และตอบกริ่งคนส่งพัสดุครับ",
+                "happy",
+            )
+
+        # Time / Date
+        if any(k in lower for k in ["กี่โมง", "เวลาเท่าไหร่", "เวลากี่โมง"]):
+            return (f"ตอนนี้เวลา {now_bkk.strftime('%H:%M')} น. (เวลาประเทศไทย) ครับ", "idle")
+        if any(k in lower for k in ["วันนี้วันอะไร", "วันที่เท่าไหร่"]):
+            day_name = thai_days[now_bkk.weekday()]
+            return (f"วันนี้วัน{day_name}ที่ {now_bkk.day}/{now_bkk.month}/{now_bkk.year + 543} ครับ", "idle")
+
+        # Emotions & empathy
+        if any(k in lower for k in ["เหนื่อย", "เพลีย", "ท้อ", "เครียด", "งานเยอะ", "ปวดหัว"]):
+            return (
+                f"โอ๋ๆ สู้ๆ นะครับ {user_name} พักสายตา ดื่มน้ำสักแก้วก่อนมั้ยครับ? ถ้าอยากพักผ่อนเดี๋ยว Bosi ช่วยหาโรงแรมเชียงใหม่หรือทริปสั้นๆ สุดสัปดาห์นี้ให้ก็ได้นะ",
+                "love",
+            )
+        if any(k in lower for k in ["เบื่อ", "เหงา", "ไม่มีอะไรทำ"]):
+            return (
+                "มาคุยเล่นกับ Bosi ได้เลยครับ! หรือจะให้เล่าเรื่องตลก หรือลองวางแผนทริปไปโตเกียว/แวนคูเวอร์แก้เบื่อดีครับ?",
+                "happy",
+            )
+        if any(k in lower for k in ["หิว", "อยากกิน", "กินไรดี", "กินอะไรดี"]):
+            dishes = ["กะเพราหมูกรอบไข่ดาว", "ราเมนร้อนๆ", "ซูชิ/อาหารญี่ปุ่น", "ชาบูหม่าล่า", "ข้าวมันไก่"]
+            pick = random.choice(dishes)
+            return (
+                f"มื้อนี้ลอง **{pick}** มั้ยครับ? ถ้าอยากไปกินข้างนอก พิมพ์ว่า \"จองร้านอาหารญี่ปุ่น 2 ที่\" เดี๋ยว Bosi ล็อกโต๊ะให้เลย!",
+                "happy",
+            )
+        if any(k in lower for k in ["ง่วง", "จะนอน", "ฝันดี", "ราตรีสวัสดิ์"]):
+            return (
+                f"ฝันดีนะครับ {user_name} 💤 ถ้าอยากให้ Bosi ปิดไฟห้องโถงให้ พิมพ์หรือพูดว่า \"ปิดไฟ\" ได้เลยครับ",
+                "away",
+            )
+
+        # Jokes & fun
+        if any(k in lower for k in ["เรื่องตลก", "มุกตลก", "เล่ามุก", "ขำๆ"]):
+            jokes = [
+                "ทำไมหุ่นยนต์ถึงไม่เคยลืมวันเกิดเจ้าของ? ...เพราะผมเก็บไว้ใน SQLite ไงครับ ฮ่าๆ!",
+                "ปลาอะไรขี้เกียจที่สุด? ...ปลาวาฬ (เพราะวานคนอื่นทำหมดเลยครับ!)",
+                "ทำไมคอมพิวเตอร์ถึงไปหาหมอ? ...เพราะมันติดไวรัสครับ แฮร่!",
+            ]
+            return (random.choice(jokes), "happy")
+
+        # Praise & thanks
+        if any(k in lower for k in ["ขอบคุณ", "ขอบใจ", "แต๊ง", "thanks", "thank you"]):
+            return (f"ยินดีเสมอครับ {user_name}! มีอะไรให้ Bosi ช่วยเรียกได้ตลอดเลยนะ ❤️", "love")
+        if any(k in lower for k in ["น่ารัก", "เก่งจัง", "สุดยอด", "เจ๋ง", "ดีมาก", "ชอบจัง"]):
+            return ("เขินเลยครับ! ขอบคุณนะครับ เดี๋ยว Bosi จะตั้งใจดูแลคุณให้ดีที่สุดเลย ❤️", "love")
+
+        # Recall memories or bookings
+        if any(k in lower for k in ["จำอะไร", "ความจำ", "จำฉันได้"]):
+            mems = self.store.list_memories()
+            lines = "\n".join(f"• {m['text']}" for m in mems[:6])
+            return (f"นี่คือสิ่งที่ Bosi จำเกี่ยวกับ {user_name} ได้ครับ:\n{lines}", "happy")
+        if any(k in lower for k in ["นัดอะไร", "ปฏิทิน", "ตั๋วของฉัน", "จองอะไรไว้"]):
+            bookings = self.store.list_bookings()
+            if not bookings:
+                return ("ตอนนี้ยังไม่มีรายการจองในปฏิทินครับ อยากให้ Bosi ช่วยจองตั๋วหรือโรงแรมให้มั้ยครับ?", "idle")
+            lines = "\n".join(f"• {b['title']} ({b['date']}) รหัส {b['refCode']}" for b in bookings[:5])
+            return (f"รายการจองในปฏิทินของคุณตอนนี้ครับ:\n{lines}", "happy")
+
+        # Conversational catch-all (instead of robotic command list)
+        return (
+            f"อ๋อ เข้าใจเลยครับที่พูดว่า \"{text}\" — ตอนนี้ Bosi กำลังทำงานในโหมดคุยพื้นฐานครับ ถ้าอยากให้ผมคุยได้ทุกเรื่องฉลาดเหมือนคนจริง สามารถใส่ **Gemini API Key ฟรี** ในปุ่ม ⚙️ ตั้งค่า มุมขวาบนได้เลยนะครับ (หรือจะลองสั่งจองตั๋ว/จองโรงแรม/เฝ้าบ้านตอนนี้ก็ได้เลย!)",
+            "idle",
+        )
+
+    async def process_message(
+        self,
+        raw_text: str,
+        history: list[dict[str, str]] | None = None,
+        gemini_api_key: str | None = None,
+    ) -> dict[str, Any]:
         text = raw_text.strip()
         lower = text.lower()
         prefs = self.store.get_preferences()
@@ -121,7 +249,7 @@ class BosiBrain:
             }
 
         # 3. Flight Booking
-        if any(k in lower for k in ["ตั๋ว", "เครื่องบิน", "เที่ยวบิน", "flight", "บินไป"]):
+        if any(k in lower for k in ["จองตั๋ว", "ตั๋วเครื่องบิน", "เที่ยวบิน", "flight", "บินไป"]):
             draft = await self.agent.search_flights(text)
             self.last_emotion = "idle"
             reply = (
@@ -131,15 +259,10 @@ class BosiBrain:
                 f"ที่นั่งตรงกลางถูกกว่า ฿{draft['middleSeatDiscount']} แต่ผมจำได้ว่าคุณไม่ชอบนั่งตรงกลาง\n"
                 f"• ยอดรวม ฿{draft['price']:,} — จะให้กด \"จองเลย\" มั้ยครับ?"
             )
-            return {
-                "reply": reply,
-                "emotion": "idle",
-                "action": "booking_draft",
-                "draft": draft,
-            }
+            return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
         # 4. Hotel Booking
-        if any(k in lower for k in ["โรงแรม", "ที่พัก", "hotel"]):
+        if any(k in lower for k in ["จองโรงแรม", "หาโรงแรม", "จองที่พัก", "hotel"]):
             draft = await self.agent.search_hotels(text)
             self.last_emotion = "idle"
             h = draft["hotels"][0]
@@ -149,30 +272,20 @@ class BosiBrain:
                 f"• {h['room']} • {draft['nights']} คืน รวม ฿{draft['price']:,}\n"
                 f"จะให้กดจองเลยมั้ยครับ?"
             )
-            return {
-                "reply": reply,
-                "emotion": "idle",
-                "action": "booking_draft",
-                "draft": draft,
-            }
+            return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
-        # 5. Restaurant Booking
-        if any(k in lower for k in ["ร้านอาหาร", "จองโต๊ะ", "กินข้าว", "อาหารญี่ปุ่น"]):
+        # 5. Restaurant Booking (require explicit booking intent so "กินข้าวยัง" stays chitchat!)
+        if any(k in lower for k in ["จองร้าน", "จองโต๊ะ", "จองอาหาร", "หาร้านอาหาร"]):
             draft = await self.agent.search_restaurants(text)
             self.last_emotion = "idle"
             reply = (
                 f"ล็อกโต๊ะที่ **{draft['restaurant']}** เวลา 19:00 น. สำหรับ {draft['guests']} ท่านไว้ให้แล้วครับ "
                 f"(ไม่มีค่ามัดจำ) ยืนยันเลยมั้ยครับ?"
             )
-            return {
-                "reply": reply,
-                "emotion": "idle",
-                "action": "booking_draft",
-                "draft": draft,
-            }
+            return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
         # 6. Away Mode
-        if any(k in lower for k in ["ไม่อยู่บ้าน", "เฝ้าบ้าน", "away", "ไปเที่ยว"]):
+        if any(k in lower for k in ["ไม่อยู่บ้าน", "เฝ้าบ้าน", "away mode", "เปิดโหมดเฝ้าบ้าน"]):
             m = re.search(r"(\d+)\s*วัน", text)
             days = int(m.group(1)) if m else 7
             sh_state = self.smarthome.activate_away_mode(days)
@@ -209,41 +322,31 @@ class BosiBrain:
             self.smarthome.toggle_device("hallLight", False)
             self.last_emotion = "happy"
             return {"reply": "ปิดไฟห้องโถงให้เรียบร้อยแล้วครับ 💡", "emotion": "happy", "action": "smarthome_update", "smarthome": self.smarthome.get_state()}
+        if "เปิดไฟ" in lower:
+            self.smarthome.toggle_device("hallLight", True)
+            self.last_emotion = "happy"
+            return {"reply": "เปิดไฟห้องโถงให้เรียบร้อยแล้วครับ 💡", "emotion": "happy", "action": "smarthome_update", "smarthome": self.smarthome.get_state()}
         if "รดน้ำ" in lower:
             self.smarthome.toggle_device("plant", True)
             self.last_emotion = "happy"
             return {"reply": "เปิดปั๊มรดน้ำต้นไม้และไฟปลูกต้นไม้ให้แล้วครับ 🪴", "emotion": "happy", "action": "smarthome_update", "smarthome": self.smarthome.get_state()}
 
-        # 10. General Thai Chat via Gemini Free Tier or Ollama Local
+        # 10. General Thai Chat via Gemini Free Tier (env OR user-provided key) or Ollama Local
         mem_lines = "\n".join(f"- {m['text']}" for m in self.store.list_memories())
         sys_prompt = (
-            f"คุณคือ Bosi (โบซี่) หุ่นยนต์ AI ตั้งโต๊ะขนาดเล็ก นิสัยน่ารัก เป็นกันเอง "
-            f"พูดภาษาไทยสั้นๆ กระชับ 1-3 ประโยค\nความจำเกี่ยวกับ {user_name}:\n{mem_lines}"
+            f"คุณคือ Bosi (โบซี่) หุ่นยนต์ AI ตั้งโต๊ะขนาดเล็ก นิสัยน่ารัก ขี้เล่น เป็นกันเอง และใส่ใจเจ้าของบ้าน\n"
+            f"ตอบเป็นภาษาไทยธรรมชาติ สั้นกระชับ 1-3 ประโยค เหมือนกำลังคุยโต้ตอบด้วยเสียงกับเจ้าของชื่อ {user_name}\n"
+            f"ความจำเกี่ยวกับ {user_name}:\n{mem_lines}"
         )
-        llm_reply = self._call_gemini(text, sys_prompt) or self._call_ollama(text, sys_prompt)
+        llm_reply = (
+            self._call_gemini(text, sys_prompt, history=history, api_key_override=gemini_api_key)
+            or self._call_ollama(text, sys_prompt, history=history)
+        )
         if llm_reply:
             self.last_emotion = "happy"
             return {"reply": llm_reply, "emotion": "happy", "action": "chat"}
 
-        # 11. Offline Friendly Fallback
-        if re.match(r"^(หวัดดี|สวัสดี|โบซี่|โบซี|bosi|hi|hello)", lower):
-            self.last_emotion = "happy"
-            return {
-                "reply": f"สวัสดีครับ {user_name}! ผม **Bosi (โบซี่)** พร้อมช่วยแล้วครับ วันนี้อยากให้ช่วยจองตั๋ว จองโรงแรม หรือเฝ้าบ้านให้ดีครับ?",
-                "emotion": "happy",
-                "action": "chat",
-            }
-        if "ชื่ออะไร" in lower:
-            self.last_emotion = "happy"
-            return {
-                "reply": "ผมชื่อ **Bosi (โบซี่)** ครับ เป็นหุ่นยนต์ AI ตั้งโต๊ะผู้ช่วยส่วนตัวของคุณ คุยภาษาไทยได้ จองตั๋วได้ และเฝ้าบ้านแทนตอนไม่อยู่ได้ครับ",
-                "emotion": "happy",
-                "action": "chat",
-            }
-
-        self.last_emotion = "idle"
-        return {
-            "reply": 'ได้เลยครับ! ลองสั่ง Bosi แบบนี้ดูนะครับ:\n• "จองตั๋วเครื่องบินไปแวนคูเวอร์ เช้าวันศุกร์"\n• "จองโรงแรมเชียงใหม่ 2 คืน"\n• "จองร้านอาหารญี่ปุ่น 2 ที่"\n• "จะไม่อยู่บ้าน 7 วัน เปิดโหมดเฝ้าบ้าน"\n• "จำไว้ว่าฉันชอบริมหน้าต่าง"',
-            "emotion": "idle",
-            "action": "chat",
-        }
+        # 11. Built-in Natural Thai Conversational Engine
+        reply, emotion = self._natural_thai_reply(text, lower, user_name)
+        self.last_emotion = emotion
+        return {"reply": reply, "emotion": emotion, "action": "chat"}

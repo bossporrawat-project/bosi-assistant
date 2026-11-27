@@ -34,6 +34,8 @@ brain = BosiBrain(store, agent, smarthome)
 
 class ChatRequest(BaseModel):
     message: str
+    history: list[dict[str, str]] = []
+    gemini_api_key: str | None = None
 
 
 class ApproveRequest(BaseModel):
@@ -101,7 +103,11 @@ def get_full_state() -> dict[str, Any]:
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest) -> dict[str, Any]:
-    return await brain.process_message(req.message)
+    return await brain.process_message(
+        req.message,
+        history=req.history,
+        gemini_api_key=req.gemini_api_key,
+    )
 
 
 @app.post("/api/agent/approve")
