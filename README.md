@@ -21,6 +21,7 @@
 - `backend/server.py` — FastAPI Server เชื่อมต่อทุกโมดูล
 - `backend/llm.py` — สมอง AI ภาษาไทย (รองรับ **Gemini API ฟรี**, **Ollama ออฟไลน์ฟรี**, และโหมดออฟไลน์ในตัว)
 - `backend/browser_agent.py` — Browser Agent + ระบบหยุดรออนุมัติก่อนจ่าย + ออกไฟล์ปฏิทิน `.ics`
+- `backend/lifestyle.py` — แนะนำอาหารพร้อมราคาร้าน, แนะนำ/หา/เปิดหนังตามมูดอารมณ์, หาของและเทียบราคา Shopee/Lazada/ร้านทางการ, และเปิดเพลงบน YouTube / YouTube Music / Spotify / Apple Music
 - `backend/memory.py` — ฐานข้อมูลความจำส่วนตัวและการจองด้วย SQLite
 - `backend/smarthome.py` — เชื่อม **Home Assistant REST API** คุมไฟ แอร์ ปั๊มรดน้ำ กลอนประตู และกริ่งประตู
 - `backend/voice.py` — เสียงพูดภาษาไทยธรรมชาติฟรีด้วย **Edge-TTS** (`th-TH-NiwatNeural`)
