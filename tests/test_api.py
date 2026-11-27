@@ -77,6 +77,31 @@ class TestBosiBackend(unittest.TestCase):
         self.assertEqual(home["emotion"], "love")
         self.assertFalse(home["smarthome"]["awayMode"])
 
+    def test_lifestyle_food_movies_shopping_and_music(self) -> None:
+        food = asyncio.run(self.brain.process_message("แนะนำอาหารญี่ปุ่นราคาไม่แพง"))
+        self.assertEqual(food["action"], "lifestyle")
+        self.assertEqual(food["lifestyle"]["kind"], "food")
+        self.assertGreaterEqual(len(food["lifestyle"]["items"]), 2)
+        self.assertIn("priceRange", food["lifestyle"]["items"][0])
+
+        movie = asyncio.run(self.brain.process_message("แนะนำหนังตามมูดเศร้าฮีลใจ"))
+        self.assertEqual(movie["action"], "lifestyle")
+        self.assertEqual(movie["lifestyle"]["kind"], "movie")
+        self.assertIn("netflix", movie["lifestyle"]["items"][0]["links"])
+
+        shop = asyncio.run(self.brain.process_message("หาซื้อหูฟังไร้สายเทียบราคาให้หน่อย"))
+        self.assertEqual(shop["action"], "lifestyle")
+        self.assertEqual(shop["lifestyle"]["kind"], "shopping")
+        offers = shop["lifestyle"]["offers"]
+        self.assertTrue(offers[0]["price"] <= offers[-1]["price"])
+        self.assertTrue(offers[0]["isBest"])
+
+        music = asyncio.run(self.brain.process_message("เปิดเพลง Three Man Down ฝนตกไหม"))
+        self.assertEqual(music["action"], "lifestyle")
+        self.assertEqual(music["lifestyle"]["kind"], "music")
+        self.assertIn("spotify", music["lifestyle"]["appLinks"])
+        self.assertIn("youtube", music["lifestyle"]["appLinks"])
+
 
 if __name__ == "__main__":
     unittest.main()

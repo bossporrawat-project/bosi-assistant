@@ -11,6 +11,7 @@ from typing import Any
 
 from .browser_agent import BosiBrowserAgent
 from .config import settings
+from .lifestyle import compare_shopping, play_music, recommend_food, recommend_or_find_movie
 from .memory import BosiMemoryStore
 from .smarthome import SmartHomeController
 
@@ -318,7 +319,7 @@ class BosiBrain:
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
         # 5. Restaurant Booking (require explicit booking intent so "กินข้าวยัง" stays chitchat!)
-        if any(k in lower for k in ["จองร้าน", "จองโต๊ะ", "จองอาหาร", "หาร้านอาหาร"]):
+        if any(k in lower for k in ["จองร้าน", "จองโต๊ะ", "จองอาหาร"]):
             draft = await self.agent.search_restaurants(text)
             self.last_emotion = "idle"
             reply = (
@@ -326,6 +327,57 @@ class BosiBrain:
                 f"(ไม่มีค่ามัดจำ) ยืนยันเลยมั้ยครับ?"
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
+
+        # Helper for optional Gemini-enhanced structured recommendations
+        gemini_fn = (
+            (lambda prompt, sys_msg: self._call_gemini(prompt, sys_msg, api_key_override=gemini_api_key))
+            if ((gemini_api_key or "").strip() or settings.gemini_api_key)
+            else None
+        )
+
+        # 5.1 Music Player (YouTube / YouTube Music / Spotify / Apple Music)
+        if any(k in lower for k in ["เปิดเพลง", "ฟังเพลง", "เล่นเพลง", "หาเพลง", "เพลงเศร้า", "เพลงชิล", "เพลงทำงาน", "spotify", "youtube music"]) or re.match(r"^play\s+", lower):
+            data = play_music(text)
+            self.last_emotion = "happy"
+            reply = (
+                f"🎵 เปิดเพลง **{data['query']}** บน YouTube ให้แล้วครับ!\n"
+                f"ฟังในจอฝั่งขวาได้เลย หรือกดสลับไปเปิดบน YouTube Music / Spotify / Apple Music ก็ได้ครับ"
+            )
+            return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
+
+        # 5.2 Mood Movies + Movie Finder & Player
+        if any(k in lower for k in ["แนะนำหนัง", "หาหนัง", "เปิดหนัง", "ดูหนัง", "หนังตามมูด", "หนังเศร้า", "หนังตลก", "หนังผี", "หนังโรแมนติก", "หนังแอคชัน", "หนังมันส์", "หนังฟีลกู๊ด", "เปิดเรื่อง", "ดูเรื่อง", "movie"]):
+            data = recommend_or_find_movie(text, gemini_fn=gemini_fn)
+            self.last_emotion = "happy"
+            titles = ", ".join(m["title"] for m in data["items"][:3])
+            reply = (
+                f"🎬 จัดให้ครับ! ({data['mood']})\n"
+                f"Bosi คัดเรื่อง **{titles}** พร้อมเปิดตัวอย่างหนังให้ดูในหน้าต่างฝั่งขวา และปุ่มกดเปิดดูเต็มเรื่องบน Netflix / Disney+ / Prime Video แล้วครับ!"
+            )
+            return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
+
+        # 5.3 Shopping Search & Multi-Store Price Comparison
+        if any(k in lower for k in ["หาของ", "อยากซื้อ", "อยากจะซื้อ", "หาซื้อ", "เทียบราคา", "เปรียบเทียบราคา", "เช็คราคา", "เช็กราคา", "shopee", "lazada"]):
+            data = compare_shopping(text, gemini_fn=gemini_fn)
+            self.last_emotion = "happy"
+            reply = (
+                f"🛒 เทียบราคา **{data['product']}** ให้แล้วครับ!\n"
+                f"• ถูกที่สุดตอนนี้: **{data['bestStore']}** ราคา **฿{int(data['bestPrice']):,}** (ประหยัดได้สูงสุด ฿{data['savings']:,})\n"
+                f"ดูตารางเทียบราคาและกดลิงก์ไปหน้าร้านจริงทางฝั่งขวาได้เลยครับ"
+            )
+            return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
+
+        # 5.4 Food & Restaurant Recommendations with Prices
+        if any(k in lower for k in ["แนะนำอาหาร", "แนะนำร้าน", "กินอะไรดี", "กินไรดี", "หาร้าน", "อยากกิน", "ร้านอร่อย", "ร้านอาหารราคา", "อาหารราคา"]):
+            data = recommend_food(text, gemini_fn=gemini_fn)
+            self.last_emotion = "happy"
+            top = data["items"][0]
+            reply = (
+                f"🍜 Bosi คัดร้านอาหารพร้อมราคามาให้ {len(data['items'])} ร้านครับ!\n"
+                f"แนะนำสุดตอนนี้: **{top['name']}** ({top['priceRange']}) — {top['menu']}\n"
+                f"ดูรายการร้านทั้งหมด กดเปิดแผนที่ หรือสั่งให้ Bosi จองโต๊ะจากฝั่งขวาได้เลยครับ"
+            )
+            return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
 
         # 6. Away Mode
         if any(k in lower for k in ["ไม่อยู่บ้าน", "เฝ้าบ้าน", "away mode", "เปิดโหมดเฝ้าบ้าน"]):

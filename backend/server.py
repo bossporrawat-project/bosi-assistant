@@ -123,6 +123,14 @@ def test_gemini(req: GeminiTestRequest) -> dict[str, Any]:
     return {"ok": reply is not None, "status": status, "reply": reply}
 
 
+@app.get("/api/youtube/lookup")
+def youtube_lookup(q: str) -> dict[str, Any]:
+    from .lifestyle import _fetch_youtube_video_id
+
+    vid = _fetch_youtube_video_id(q)
+    return {"query": q, "youtubeId": vid}
+
+
 @app.post("/api/agent/approve")
 def approve_booking(req: ApproveRequest) -> dict[str, Any]:
     confirmed = agent.approve_pending(seat=req.seat, selected_idx=req.selectedIdx)

@@ -257,6 +257,10 @@
               <button type="button" data-prompt="จองร้านอาหารญี่ปุ่นเย็นนี้ 2 ที่" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🍣 จองร้านอาหาร</button>
               <button type="button" data-prompt="จะไม่อยู่บ้าน 7 วัน เปิดโหมดเฝ้าบ้านให้หน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🏠 เปิด Away Mode</button>
               <button type="button" data-prompt="กลับมาแล้ว คิดถึงมั้ย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">❤️ กลับมาแล้ว</button>
+              <button type="button" data-prompt="แนะนำอาหารญี่ปุ่นราคาไม่แพงหน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🍜 แนะนำร้าน+ราคา</button>
+              <button type="button" data-prompt="แนะนำหนังตามมูดคลายเครียดหน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🎬 หนังตามมูด</button>
+              <button type="button" data-prompt="หาซื้อหูฟังไร้สายเทียบราคาให้หน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🛒 เทียบราคาของ</button>
+              <button type="button" data-prompt="เปิดเพลง Three Man Down ฝนตกไหม" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🎵 เปิดเพลง YouTube</button>
             </div>
           </div>
         </div>
@@ -293,6 +297,9 @@
         <nav class="flex items-center gap-1 px-3 pt-3 pb-2 border-b border-[var(--card-border)] overflow-x-auto whitespace-nowrap thin-scroll">
           <button type="button" data-tab="browser" class="tab-btn px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer bg-[var(--primary)] text-[var(--primary-foreground)]">
             🌐 เบราว์เซอร์ AI
+          </button>
+          <button type="button" data-tab="lifestyle" class="tab-btn px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+            ✨ อาหาร/หนัง/ช้อป/เพลง
           </button>
           <button type="button" data-tab="smarthome" class="tab-btn px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
             🏠 เฝ้าบ้าน (Away Mode)
@@ -359,6 +366,25 @@
             <ul id="agentTraceList" class="space-y-1 text-xs font-mono text-[var(--muted-foreground)] max-h-28 overflow-y-auto thin-scroll">
               <li>• Bosi พร้อมใช้งาน — โหลดความจำส่วนตัวแล้ว 4 รายการ</li>
             </ul>
+          </div>
+        </div>
+
+        <!-- TAB 1.5: LIFESTYLE & MEDIA (FOOD, MOVIES, SHOPPING, MUSIC) -->
+        <div id="tab-lifestyle" class="tab-panel hidden p-4 space-y-4">
+          <div id="lifestyleContent" class="space-y-4">
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-6 text-center space-y-3">
+              <div class="text-2xl">✨</div>
+              <div class="space-y-1">
+                <h2 class="text-sm font-semibold">ศูนย์ไลฟ์สไตล์ &amp; ความบันเทิงของ Bosi</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">สั่ง Bosi ให้แนะนำอาหารพร้อมราคา, แนะนำและเปิดหนังตามมูด, เทียบราคาของที่จะซื้อ หรือเปิดเพลงบน YouTube / Spotify ได้เลย</p>
+              </div>
+              <div class="flex flex-wrap justify-center gap-2 pt-1">
+                <button type="button" data-prompt="แนะนำอาหารราคาไม่เกิน 200 บาท" class="quick-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">🍜 แนะนำอาหาร+ราคา</button>
+                <button type="button" data-prompt="แนะนำหนังตามมูดเศร้าฮีลใจ" class="quick-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">🎬 แนะนำหนังตามมูด</button>
+                <button type="button" data-prompt="เทียบราคา iPad Air ให้หน่อย" class="quick-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">🛒 เทียบราคาสินค้า</button>
+                <button type="button" data-prompt="เปิดเพลงชิลๆ ทำงาน" class="quick-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] cursor-pointer">🎵 เปิดเพลง YouTube</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -570,6 +596,7 @@
       browserIdleView: document.getElementById('browserIdleView'),
       browserActiveView: document.getElementById('browserActiveView'),
       agentTraceList: document.getElementById('agentTraceList'),
+      lifestyleContent: document.getElementById('lifestyleContent'),
       smartDevicesGrid: document.getElementById('smartDevicesGrid'),
       awayStatusPill: document.getElementById('awayStatusPill'),
       toggleAwayBtn: document.getElementById('toggleAwayBtn'),
@@ -1536,6 +1563,211 @@
     };
 
     // =========================================================================
+    // LIFESTYLE & MEDIA RENDERER (FOOD / MOVIES / SHOPPING / MUSIC)
+    // =========================================================================
+    window.playYoutubeByTitle = async function(title, suffix = "official trailer") {
+      const playerBox = document.getElementById("bosiYoutubePlayerBox");
+      const nowPlaying = document.getElementById("bosiNowPlayingTitle");
+      if (nowPlaying) nowPlaying.textContent = `กำลังค้นหาและเปิด: ${title}...`;
+      try {
+        const res = await apiFetch(`/api/youtube/lookup?q=${encodeURIComponent(title + " " + suffix)}`);
+        if (res && res.youtubeId && playerBox) {
+          playerBox.innerHTML = `<iframe class="w-full h-56 sm:h-64 rounded-xl border border-[var(--border)]" src="https://www.youtube.com/embed/${encodeURIComponent(res.youtubeId)}?autoplay=1&rel=0" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+          if (nowPlaying) nowPlaying.textContent = `▶ กำลังเล่น: ${title}`;
+          addTrace(`เปิดเล่นบน YouTube: ${title}`);
+          return;
+        }
+      } catch (_) {}
+      if (nowPlaying) nowPlaying.textContent = `เปิดค้นหา YouTube: ${title}`;
+      window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(title + " " + suffix)}`, "_blank", "noopener");
+    };
+
+    function renderLifestyle(data) {
+      if (!data || !el.lifestyleContent) return;
+      switchTab("lifestyle");
+      addTrace(`${data.title || "ไลฟ์สไตล์"} — พร้อมแสดงผล`);
+
+      if (data.kind === "food") {
+        const cards = (data.items || []).map(item => `
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-3.5 space-y-2">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div class="text-sm font-semibold">${escapeHtml(item.name)} <span class="text-xs text-[var(--warning)] ml-1">${escapeHtml(item.rating || "4.6 ★")}</span></div>
+                <div class="text-xs text-[var(--muted-foreground)]">📍 ${escapeHtml(item.area || "กรุงเทพฯ")} • ${escapeHtml(item.vibe || "")}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--card)] border border-[var(--border)] text-[var(--success)]">${escapeHtml(item.priceRange || "฿100 - ฿250")}</span>
+            </div>
+            <div class="text-xs"><span class="text-[var(--muted-foreground)]">เมนูเด็ด:</span> <strong>${escapeHtml(item.menu || "")}</strong></div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <a href="${escapeHtml(item.mapsUrl || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">📍 เปิดแผนที่</a>
+              <a href="${escapeHtml(item.deliveryUrl || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">🛵 สั่งเดลิเวอรี</a>
+              <button type="button" onclick="handleUserMessage('จองโต๊ะร้าน ${escapeHtml(item.name).replace(/'/g, "")} 2 ที่')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">🪑 ให้ Bosi จองโต๊ะ</button>
+            </div>
+          </div>
+        `).join("");
+
+        el.lifestyleContent.innerHTML = `
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">${escapeHtml(data.title)}</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(data.subtitle || "")}</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="handleUserMessage('แนะนำอาหารญี่ปุ่น')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🍣 ญี่ปุ่น</button>
+                <button type="button" onclick="handleUserMessage('แนะนำอาหารเผ็ดแซ่บ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🌶️ แซ่บ</button>
+                <button type="button" onclick="handleUserMessage('แนะนำร้านชาบูหม่าล่า')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🍲 ชาบู</button>
+                <button type="button" onclick="handleUserMessage('แนะนำอาหารราคาประหยัดงบ 100 บาท')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">💸 งบประหยัด</button>
+              </div>
+            </div>
+            <div class="space-y-2.5">${cards}</div>
+          </div>
+        `;
+        return;
+      }
+
+      if (data.kind === "movie") {
+        const ytBox = data.activeYoutubeId
+          ? `<iframe class="w-full h-56 sm:h-64 rounded-xl border border-[var(--border)]" src="https://www.youtube.com/embed/${encodeURIComponent(data.activeYoutubeId)}?autoplay=1&rel=0" title="${escapeHtml(data.activeTitle || "Movie")}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`
+          : `<div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-6 text-center text-xs text-[var(--muted-foreground)]">กดปุ่ม ▶ เล่นตัวอย่าง หรือเลือกเปิดดูบนแพลตฟอร์มสตรีมมิงด้านล่าง</div>`;
+
+        const cards = (data.items || []).map(m => {
+          const safeTitle = escapeHtml(m.title).replace(/'/g, "");
+          const links = m.links || {};
+          return `
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-3.5 space-y-2">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="text-sm font-semibold">${escapeHtml(m.title)} <span class="text-xs font-normal text-[var(--muted-foreground)]">(${escapeHtml(m.year || "")})</span></div>
+                  <div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(m.genre || "")} • ⭐ ${escapeHtml(m.rating || "")} • ${escapeHtml(m.platform || "")}</div>
+                </div>
+                <button type="button" onclick="playYoutubeByTitle('${safeTitle}', 'official trailer')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">▶ เปิดตัวอย่างในหน้านี้</button>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(m.why || "")}</p>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <a href="${escapeHtml(links.netflix || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">🔴 เปิดใน Netflix</a>
+                <a href="${escapeHtml(links.disney || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">🔵 Disney+</a>
+                <a href="${escapeHtml(links.prime || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">🟦 Prime Video</a>
+                <a href="${escapeHtml(links.youtube || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-85">▶ YouTube</a>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        el.lifestyleContent.innerHTML = `
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">${escapeHtml(data.title)}</h2>
+                <p id="bosiNowPlayingTitle" class="text-xs text-[var(--muted-foreground)]">${escapeHtml(data.subtitle || "")}</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="handleUserMessage('แนะนำหนังคลายเครียดตลกๆ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">😂 คลายเครียด</button>
+              <button type="button" onclick="handleUserMessage('แนะนำหนังเศร้าฮีลใจ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">😢 ซึ้ง/ฮีลใจ</button>
+              <button type="button" onclick="handleUserMessage('แนะนำหนังโรแมนติกดูกับแฟน')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">💕 โรแมนติก</button>
+              <button type="button" onclick="handleUserMessage('แนะนำหนังแอคชันมันส์ๆ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🔥 แอคชัน</button>
+              <button type="button" onclick="handleUserMessage('แนะนำหนังผีหลอนๆ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">👻 สยองขวัญ</button>
+            </div>
+            <div id="bosiYoutubePlayerBox">${ytBox}</div>
+            <div class="space-y-2.5">${cards}</div>
+          </div>
+        `;
+        return;
+      }
+
+      if (data.kind === "shopping") {
+        const offersHtml = (data.offers || []).map(o => `
+          <div class="rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${o.isBest ? "border-[var(--primary)] bg-[var(--card)]" : "border-[var(--border)] bg-[var(--content)]"}">
+            <div class="space-y-0.5 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs font-semibold">${escapeHtml(o.store)}</span>
+                ${o.isBest ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--secondary)] text-[var(--success)]">🏆 ถูกที่สุด</span>' : (o.badge ? `<span class="px-2 py-0.5 rounded-full text-xs bg-[var(--secondary)] text-[var(--muted-foreground)]">${escapeHtml(o.badge)}</span>` : "")}
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(o.shipping || "")} • ${escapeHtml(o.rating || "4.8 ★")}</div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="text-right">
+                <div class="text-base font-bold tabular-nums">฿${Number(o.price || 0).toLocaleString()}</div>
+              </div>
+              <a href="${escapeHtml(o.url || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">ไปที่ร้าน ↗</a>
+            </div>
+          </div>
+        `).join("");
+
+        const ql = data.quickLinks || {};
+        el.lifestyleContent.innerHTML = `
+          <div class="space-y-3">
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-semibold">${escapeHtml(data.title)}</h2>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${escapeHtml(data.subtitle || "")}</p>
+              </div>
+              <div class="text-right">
+                <div class="text-xs text-[var(--muted-foreground)]">ราคาเริ่มต้น</div>
+                <div class="text-lg font-bold text-[var(--success)] tabular-nums">฿${Number(data.bestPrice || 0).toLocaleString()}</div>
+              </div>
+            </div>
+            <div class="space-y-2">${offersHtml}</div>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <span class="text-xs text-[var(--muted-foreground)]">เช็กราคาสดเพิ่มที่:</span>
+              <a href="${escapeHtml(ql.shopee || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🧡 Shopee TH ↗</a>
+              <a href="${escapeHtml(ql.lazada || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">💙 Lazada TH ↗</a>
+              <a href="${escapeHtml(ql.google || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🔍 Google Shopping ↗</a>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (data.kind === "music") {
+        const links = data.appLinks || {};
+        const ytEmbed = data.youtubeId
+          ? `<iframe class="w-full h-56 sm:h-64 rounded-xl border border-[var(--border)]" src="https://www.youtube.com/embed/${encodeURIComponent(data.youtubeId)}?autoplay=1&rel=0" title="${escapeHtml(data.query || "Music")}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`
+          : "";
+
+        const tracksHtml = (data.tracks || []).map(t => {
+          const safeQ = escapeHtml(`${t.title} ${t.artist}`).replace(/'/g, "");
+          return `
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-3 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                ${t.artwork ? `<img src="${escapeHtml(t.artwork)}" alt="" class="w-10 h-10 rounded-lg object-cover shrink-0" />` : `<div class="w-10 h-10 rounded-lg bg-[var(--secondary)] flex items-center justify-center shrink-0">🎵</div>`}
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold truncate">${escapeHtml(t.title)}</div>
+                  <div class="text-xs text-[var(--muted-foreground)] truncate">${escapeHtml(t.artist)}</div>
+                </div>
+              </div>
+              <button type="button" onclick="playYoutubeByTitle('${safeQ}', 'official mv')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">▶ เล่นเพลงนี้</button>
+            </div>
+          `;
+        }).join("");
+
+        el.lifestyleContent.innerHTML = `
+          <div class="space-y-3">
+            <div>
+              <h2 id="bosiNowPlayingTitle" class="text-sm font-semibold">${escapeHtml(data.title)}</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(data.subtitle || "")}</p>
+            </div>
+            <div id="bosiYoutubePlayerBox">${ytEmbed}</div>
+            <div class="flex flex-wrap gap-2">
+              <a href="${escapeHtml(links.youtube || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">▶ เปิดใน YouTube ↗</a>
+              <a href="${escapeHtml(links.ytmusic || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🎵 YouTube Music ↗</a>
+              <a href="${escapeHtml(links.spotify || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">💚 Spotify ↗</a>
+              <a href="${escapeHtml(links.apple || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🍎 Apple Music ↗</a>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              <button type="button" onclick="handleUserMessage('เปิดเพลงชิลๆ ทำงาน')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🎧 Lofi ทำงาน</button>
+              <button type="button" onclick="handleUserMessage('เปิดเพลงเศร้าๆ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🌧️ เพลงเศร้า</button>
+              <button type="button" onclick="handleUserMessage('เปิดเพลงสนุกๆ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">✨ เพลงสนุก</button>
+              <button type="button" onclick="handleUserMessage('เปิดเพลงโฟกัสอ่านหนังสือ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🎹 โฟกัส</button>
+            </div>
+            ${tracksHtml ? `<div class="space-y-2 pt-1">${tracksHtml}</div>` : ""}
+          </div>
+        `;
+      }
+    }
+
+    // =========================================================================
     // MESSAGE HANDLER (BACKEND-FIRST WITH SEAMLESS LOCAL FALLBACK)
     // =========================================================================
     async function handleUserMessage(rawText) {
@@ -1569,6 +1801,9 @@
               state.pendingBooking = null;
               state.calendarEvents.unshift(res.booking);
               renderCalendar();
+            }
+            if (res.action === "lifestyle" && res.lifestyle) {
+              renderLifestyle(res.lifestyle);
             }
             if (res.memories) { state.memories = res.memories; renderMemories(); }
             if (res.smarthome) { applySmartHomeState(res.smarthome); renderSmartHome(); switchTab('smarthome'); }
@@ -1918,7 +2153,7 @@
     renderMemories();
     renderCalendar();
     tryConnectBackend();
-    appendChat('bot', `สวัสดีครับ ${state.passengerName}! ผมชื่อ **Bosi (โบซี่)** หุ่นยนต์ AI ตั้งโต๊ะเวอร์ชันภาษาไทยครับ\nลองกดปุ่มคำสั่งด่วนด้านบน หรือพิมพ์สั่งผมได้เลย เช่น:\n• "จองตั๋วเครื่องบินไปแวนคูเวอร์ เช้าวันศุกร์"\n• "จองโรงแรมเชียงใหม่ 2 คืน"\n• "จะไม่อยู่บ้าน 7 วัน เปิดโหมดเฝ้าบ้าน"`);
+    appendChat('bot', `สวัสดีครับ ${state.passengerName}! ผมชื่อ **Bosi (โบซี่)** พร้อมช่วยแล้วครับ\nสั่งได้ทั้งคุยเสียง พิมพ์คุย หรือลองคำสั่งพวกนี้ได้เลย:\n• "แนะนำอาหารญี่ปุ่นราคาไม่แพง"\n• "แนะนำหนังตามมูดคลายเครียด" หรือ "เปิดหนังหลานม่า"\n• "หาซื้อหูฟังไร้สายเทียบราคาให้หน่อย"\n• "เปิดเพลง Three Man Down ฝนตกไหม"\n• "จองตั๋วเครื่องบินไปแวนคูเวอร์ เช้าวันศุกร์"`);
   </script>
 </body>
 </html>
