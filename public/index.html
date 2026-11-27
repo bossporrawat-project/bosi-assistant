@@ -1902,7 +1902,7 @@
             </div>
             <div class="flex items-center gap-3 shrink-0">
               <div class="text-right">
-                <div class="text-base font-bold tabular-nums">฿${Number(o.price || 0).toLocaleString()}</div>
+                <div class="text-base font-bold tabular-nums">${Number(o.price || 0) > 0 ? "฿" + Number(o.price).toLocaleString() : "ดูราคาสด"}</div>
               </div>
               <a href="${escapeHtml(o.url || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">ไปที่ร้าน ↗</a>
             </div>
@@ -1919,7 +1919,7 @@
               </div>
               <div class="text-right">
                 <div class="text-xs text-[var(--muted-foreground)]">ราคาเริ่มต้น</div>
-                <div class="text-lg font-bold text-[var(--success)] tabular-nums">฿${Number(data.bestPrice || 0).toLocaleString()}</div>
+                <div class="text-lg font-bold text-[var(--success)] tabular-nums">${Number(data.bestPrice || 0) > 0 ? "฿" + Number(data.bestPrice).toLocaleString() : "เช็กราคาสด"}</div>
               </div>
             </div>
             <div class="space-y-2">${offersHtml}</div>

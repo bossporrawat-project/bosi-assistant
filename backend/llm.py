@@ -423,7 +423,7 @@ class BosiBrain:
             }
 
         # 3. Flight Booking (Real Live Google Flights Prices + Pre-filled Live Search Links)
-        if any(k in lower for k in ["จองตั๋ว", "ตั๋วเครื่องบิน", "เที่ยวบิน", "flight", "บินไป"]):
+        if any(k in lower for k in ["จองตั๋ว", "หาตั๋ว", "เช็กตั๋ว", "เช็คตั๋ว", "ราคาตั๋ว", "เทียบราคาตั๋ว", "ตั๋วเครื่องบิน", "ตั๋วไป", "เที่ยวบิน", "flight", "บินไป"]):
             draft = await self.agent.search_flights(text, location=location)
             self.last_emotion = "idle"
             src_badge = "🟢 ราคาจริงสดๆ จาก Google Flights" if draft.get("isLivePrice") else "ราคาประมาณการ"
@@ -434,7 +434,7 @@ class BosiBrain:
             reply = (
                 f"✈️ เทียบราคาตั๋ว **{draft['originCode']} → {draft['destCode']} ({draft['destCity']})** วันที่ **{draft['date']}** ({src_badge}):\n"
                 f"{top_lines}\n"
-                f"• กดดูทั้งหมดและเปิดจองจริงบน **Google Flights / Skyscanner / Trip.com** ทางฝั่งขวาได้เลยครับ"
+                f"• กดเปลี่ยนวันเดินทางหรือเปิดจองจริงบน **Google Flights / Skyscanner / Trip.com** ทางฝั่งขวาได้เลยครับ"
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
@@ -490,16 +490,22 @@ class BosiBrain:
         if any(k in lower for k in ["หาของ", "อยากซื้อ", "อยากจะซื้อ", "หาซื้อ", "เทียบราคา", "เปรียบเทียบราคา", "เช็คราคา", "เช็กราคา", "shopee", "lazada"]):
             data = compare_shopping(text, gemini_fn=gemini_fn)
             self.last_emotion = "happy"
-            src_badge = "🟢 ราคาจริงสดๆ จาก Priceza Thailand" if data.get("isLivePrice") else "ราคาประมาณการ"
-            offer_lines = "\n".join(
-                f"  {i+1}. {o['store']} — ฿{int(o['price']):,}"
-                for i, o in enumerate(data["offers"][:3])
-            )
-            reply = (
-                f"🛒 เทียบราคา **{data['product']}** ({src_badge}):\n"
-                f"{offer_lines}\n"
-                f"• ถูกที่สุด: **{data['bestStore']}** (ประหยัดได้สูงสุด ฿{data['savings']:,}) — ดูรูปสินค้าและกดไปหน้าร้านจริงทางฝั่งขวาได้เลยครับ"
-            )
+            if data.get("isLivePrice"):
+                offer_lines = "\n".join(
+                    f"  {i+1}. {o['store']} — ฿{int(o['price']):,} ({o.get('productTitle', '')[:42]})"
+                    for i, o in enumerate(data["offers"][:3])
+                )
+                save_txt = f" (ประหยัดได้สูงสุด ฿{data['savings']:,})" if data.get("savings", 0) > 0 else ""
+                reply = (
+                    f"🛒 เทียบราคา **{data['product']}** (🟢 ราคาจริงสดๆ จาก Priceza Thailand เรียงถูก→แพง):\n"
+                    f"{offer_lines}\n"
+                    f"• ถูกที่สุด: **{data['bestStore']}** ฿{int(data['bestPrice']):,}{save_txt}"
+                )
+            else:
+                reply = (
+                    f"🛒 ไม่พบสินค้าที่ตรงชื่อ **{data['product']}** เป๊ะๆ บน Priceza ครับ\n"
+                    f"Bosi เลยเตรียมลิงก์ค้นหาตรงรุ่นแบบเรียงราคาถูก→แพงบน **Shopee / Lazada / Priceza** ไว้ให้กดดูราคาจริงทางฝั่งขวาแล้วครับ"
+                )
             return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
 
         # 5.4 Food & Restaurant Recommendations with Prices (GPS-aware!)
