@@ -502,54 +502,147 @@ def _extract_product_name(query: str) -> str:
     return cleaned if len(cleaned) >= 2 else "หูฟังไร้สาย"
 
 
+ACCESSORY_KEYWORDS = [
+    "ฟองน้ำ", "อะไหล่", "ฝาครอบ", "ซิลิโคน", "เคส", "ฟิล์ม", "สายชาร์จ", "แผ่นรอง",
+    "ที่ครอบ", "ปลอก", "กระเป๋าใส่", "กันรอย", "ขาตั้ง", "protector", "sleeve",
+    "case", "cover", "earpad", "ear pad", "cushion", "cable", "adapter", "film", "glass",
+]
+
+
+def _fetch_live_priceza(product_query: str) -> list[dict[str, Any]]:
+    """Fetch REAL live product listings and THB prices across Thai stores from Priceza Thailand."""
+    import html as htmllib
+
+    url = "https://www.priceza.com/s/%E0%B8%A3%E0%B8%B2%E0%B8%84%E0%B8%B2/" + urllib.parse.quote(product_query)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept-Language": "th-TH,th;q=0.9,en;q=0.8",
+    }
+    try:
+        body = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=8).read().decode("utf-8", errors="ignore")
+    except Exception:
+        return []
+
+    q_lower = product_query.lower()
+    user_wants_accessory = any(k in q_lower for k in ACCESSORY_KEYWORDS)
+
+    cards = re.split(r'data-product-url="', body)[1:]
+    raw_items: list[dict[str, Any]] = []
+    seen: set[tuple[str, int]] = set()
+    for c in cards:
+        href_m = re.match(r'([^"]+)"', c)
+        name_m = re.search(r'pz-pdb_name[^"]*"[^>]*>.*?<a[^>]*>(.*?)</a>', c, re.S)
+        price_m = re.search(r'pdb-price-unit"[^>]*>[^<]*</span><span[^>]*content="([\d.]+)"', c)
+        store_m = re.search(r'pz-pdb_merchant-seller"[^>]*>(.*?)</span>', c, re.S)
+        img_m = re.search(r'pz-pdb_media--img[^"]*"[^>]*?(?:src|data-original)="(https?://[^"]+)"', c)
+        if not (name_m and price_m and store_m):
+            continue
+        price = int(float(price_m.group(1)))
+        if price <= 0:
+            continue
+        name = htmllib.unescape(re.sub(r"<[^>]+>", "", name_m.group(1)).strip())
+        store = htmllib.unescape(re.sub(r"<[^>]+>", "", store_m.group(1)).strip())
+        if not user_wants_accessory and any(ak in name.lower() for ak in ACCESSORY_KEYWORDS):
+            continue
+        link = "https://www.priceza.com" + href_m.group(1) if (href_m and href_m.group(1).startswith("/")) else url
+        image = img_m.group(1) if img_m else None
+        key = (store.lower(), price)
+        if key in seen:
+            continue
+        seen.add(key)
+        raw_items.append({
+            "store": store,
+            "productTitle": name,
+            "price": price,
+            "shipping": "ราคาจริงสดๆ จาก Priceza Thailand",
+            "rating": "ร้านค้ายืนยัน",
+            "image": image,
+            "url": link,
+            "live": True,
+        })
+
+    if not raw_items:
+        return []
+
+    # Remove extreme low-price outliers (e.g. spare parts < 18% of median/high when real items exist)
+    prices_sorted = sorted(i["price"] for i in raw_items)
+    p75 = prices_sorted[int(len(prices_sorted) * 0.75)]
+    if p75 >= 2000:
+        filtered = [i for i in raw_items if i["price"] >= int(p75 * 0.22)]
+        if filtered:
+            raw_items = filtered
+
+    raw_items.sort(key=lambda x: x["price"])
+
+    # Prefer diverse stores in the top comparison list
+    diverse: list[dict[str, Any]] = []
+    used_stores: set[str] = set()
+    for it in raw_items:
+        st = it["store"].lower()
+        if st not in used_stores:
+            used_stores.add(st)
+            diverse.append(it)
+        if len(diverse) >= 6:
+            break
+    if len(diverse) < 4:
+        for it in raw_items:
+            if it not in diverse:
+                diverse.append(it)
+            if len(diverse) >= 6:
+                break
+    return diverse
+
+
 def compare_shopping(query: str, gemini_fn: Callable[[str, str], str | None] | None = None) -> dict[str, Any]:
     lower = query.lower()
     product_query = _extract_product_name(query)
     budget_match = re.search(r"งบ\s*(\d{3,6})|ไม่เกิน\s*(\d{3,6})", lower)
     budget = int(budget_match.group(1) or budget_match.group(2)) if budget_match else None
 
-    matched_preset = None
-    for k, data in PRODUCT_PRESETS.items():
-        if k in lower:
-            matched_preset = data
-            break
+    # 1. Try REAL LIVE multi-store price comparison from Priceza Thailand first!
+    live_offers = _fetch_live_priceza(product_query)
+    is_live_price = len(live_offers) > 0
 
-    if matched_preset:
-        product_name = matched_preset["product"]
-        offers = [dict(o) for o in matched_preset["offers"]]
-    else:
-        base = budget if budget else 1890
-        product_name = product_query
-        offers = [
-            {"store": "Shopee Mall (ร้านทางการ)", "price": int(base * 0.88), "shipping": "ส่งฟรี + ใช้โค้ดลดเพิ่มได้", "rating": "4.9 ★", "badge": "ถูกที่สุด"},
-            {"store": "Lazada LazMall", "price": int(base * 0.94), "shipping": "ส่งฟรี 1-2 วันทำการ", "rating": "4.8 ★", "badge": "ส่งไว"},
-            {"store": "Official Store / ห้างฯ", "price": int(base * 1.02), "shipping": "ประกันศูนย์ไทยเต็มรูปแบบ", "rating": "4.9 ★", "badge": "ประกันศูนย์"},
-        ]
-
-    # Use Gemini for smarter real-world Thailand pricing when key is available
-    if gemini_fn:
-        prompt = (
-            f'ผู้ใช้ต้องการหาซื้อและเทียบราคาสินค้าในไทย: "{query}" '
-            f'ตอบกลับเป็น JSON object เท่านั้น รูปแบบ: '
-            f'{{"product":"ชื่อสินค้า/รุ่นที่คุ้มสุด","offers":[{{"store":"Shopee Mall","price":1290,"shipping":"ส่งฟรี","rating":"4.9 ★","badge":"ถูกที่สุด"}},{{"store":"Lazada LazMall","price":1390,"shipping":"ส่งไว","rating":"4.8 ★","badge":"ส่งไว"}},{{"store":"ร้านทางการ/Advice/Banana","price":1490,"shipping":"ประกันศูนย์","rating":"4.9 ★","badge":"ประกันศูนย์"}}]}}'
-        )
-        parsed = _extract_json_block(gemini_fn(prompt, "คุณคือผู้ช่วยช้อปปิ้งและเทียบราคาสินค้าในไทย ตอบเป็น JSON object ที่ถูกต้องเท่านั้น"))
-        if isinstance(parsed, dict) and isinstance(parsed.get("offers"), list) and parsed["offers"]:
-            product_name = parsed.get("product") or product_name
-            offers = parsed["offers"][:4]
-
-    # Sort ascending by price and attach real search/buy links
-    offers.sort(key=lambda o: int(o.get("price", 0)))
     q_enc = urllib.parse.quote(product_query)
-    for idx, o in enumerate(offers):
-        store_l = str(o.get("store", "")).lower()
-        if "shopee" in store_l:
-            o["url"] = f"https://shopee.co.th/search?keyword={q_enc}"
-        elif "lazada" in store_l:
-            o["url"] = f"https://www.lazada.co.th/catalog/?q={q_enc}"
+    priceza_search_url = f"https://www.priceza.com/s/%E0%B8%A3%E0%B8%B2%E0%B8%84%E0%B8%B2/{q_enc}"
+
+    if is_live_price:
+        product_name = product_query
+        offers = live_offers
+        for idx, o in enumerate(offers):
+            o["isBest"] = idx == 0
+            o["badge"] = "ถูกที่สุด" if idx == 0 else ("อันดับ " + str(idx + 1))
+    else:
+        # Fallback if Priceza returned 0 items
+        matched_preset = None
+        for k, data in PRODUCT_PRESETS.items():
+            if k in lower:
+                matched_preset = data
+                break
+
+        if matched_preset:
+            product_name = matched_preset["product"]
+            offers = [dict(o) for o in matched_preset["offers"]]
         else:
-            o["url"] = f"https://www.google.com/search?tbm=shop&q={q_enc}"
-        o["isBest"] = idx == 0
+            base = budget if budget else 1890
+            product_name = product_query
+            offers = [
+                {"store": "Shopee Mall (เช็กราคาสด)", "price": int(base * 0.88), "shipping": "กดลิงก์เพื่อดูราคาจริงบน Shopee", "rating": "4.9 ★", "badge": "ประมาณการ"},
+                {"store": "Lazada LazMall (เช็กราคาสด)", "price": int(base * 0.94), "shipping": "กดลิงก์เพื่อดูราคาจริงบน Lazada", "rating": "4.8 ★", "badge": "ประมาณการ"},
+                {"store": "Priceza / Google Shopping", "price": int(base), "shipping": "เทียบราคาหลายร้านในไทย", "rating": "4.8 ★", "badge": "เช็กสด"},
+            ]
+
+        offers.sort(key=lambda o: int(o.get("price", 0)))
+        for idx, o in enumerate(offers):
+            store_l = str(o.get("store", "")).lower()
+            if "shopee" in store_l:
+                o["url"] = f"https://shopee.co.th/search?keyword={q_enc}"
+            elif "lazada" in store_l:
+                o["url"] = f"https://www.lazada.co.th/catalog/?q={q_enc}"
+            else:
+                o["url"] = priceza_search_url
+            o["isBest"] = idx == 0
+            o["live"] = False
 
     best = offers[0]
     highest = offers[-1]
@@ -558,12 +651,19 @@ def compare_shopping(query: str, gemini_fn: Callable[[str, str], str | None] | N
     return {
         "kind": "shopping",
         "title": f"🛒 เทียบราคา: {product_name}",
-        "subtitle": f"เรียงจากราคาถูกสุด • ประหยัดได้สูงสุด ฿{savings:,} (คลิกเปิดดูสินค้าจริงบน Shopee / Lazada ได้เลย)",
+        "subtitle": (
+            f"🟢 ราคาจริงสดๆ จาก {len(offers)} ร้านในไทย (Priceza) • ประหยัดได้สูงสุด ฿{savings:,}"
+            if is_live_price
+            else f"ราคาประมาณการ • กดลิงก์เช็กราคาสดบน Shopee / Lazada / Priceza ได้เลย"
+        ),
+        "isLivePrice": is_live_price,
+        "priceSource": "Priceza Thailand (ราคาจริงสดๆ)" if is_live_price else "ราคาประมาณการ",
         "product": product_name,
         "bestPrice": best.get("price", 0),
         "bestStore": best.get("store", ""),
         "savings": savings,
         "quickLinks": {
+            "priceza": priceza_search_url,
             "shopee": f"https://shopee.co.th/search?keyword={q_enc}",
             "lazada": f"https://www.lazada.co.th/catalog/?q={q_enc}",
             "google": f"https://www.google.com/search?tbm=shop&q={q_enc}",

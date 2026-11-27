@@ -193,6 +193,69 @@ class BosiBrowserAgent:
         except Exception:
             return None
 
+    def _fetch_live_google_flights(self, orig_code: str, dest_code_or_city: str, date_iso: str) -> list[dict[str, Any]]:
+        """Fetch real live one-way flight prices in THB directly from Google Flights."""
+        import html as htmllib
+        import urllib.request
+
+        q = urllib.parse.quote(f"One way flights from {orig_code} to {dest_code_or_city} on {date_iso}")
+        url = f"https://www.google.com/travel/flights?q={q}&curr=THB&hl=th"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Accept-Language": "th-TH,th;q=0.9,en;q=0.8",
+        }
+        try:
+            body = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=9).read().decode("utf-8", errors="ignore")
+        except Exception:
+            return []
+
+        raw_labels = re.findall(r'aria-label="([^"]*บาทไทย[^"]*ออกเดินทางจาก[^"]*)"', body)
+        flights: list[dict[str, Any]] = []
+        seen: set[tuple[str, str, int]] = set()
+        for raw in raw_labels:
+            txt = htmllib.unescape(raw)
+            pm = re.search(r"(\d[\d,]*)\s*บาทไทย", txt)
+            am = re.search(r"กับ\s+(.+?)\s+ออกเดินทางจาก", txt)
+            times = re.findall(r"เวลา\s*(\d{1,2}:\d{2})\s*น\.", txt)
+            dm = re.search(r"ระยะเวลารวม\s*([^ก-ฮ\d]*\d+\s*ชม\.(?:\s*\d+\s*นาที)?|\d+\s*นาที)", txt)
+            if not (pm and am and times):
+                continue
+            price = int(pm.group(1).replace(",", ""))
+            airline = am.group(1).strip()
+            depart = times[0]
+            arrive = times[1] if len(times) > 1 else ""
+            nonstop = "เที่ยวบินตรง" in txt
+            stops_m = re.search(r"แวะพัก\s*(\d+)\s*ครั้ง", txt)
+            stops_label = "บินตรง" if nonstop else (f"แวะพัก {stops_m.group(1)} ครั้ง" if stops_m else "ต่อเครื่อง")
+            duration = dm.group(1).strip() if dm else ""
+            key = (airline, depart, price)
+            if key in seen or price <= 0:
+                continue
+            seen.add(key)
+            flights.append({
+                "id": f"{orig_code}→{dest_code_or_city} {depart}",
+                "airline": airline,
+                "depart": depart,
+                "arrive": arrive,
+                "nonstop": nonstop,
+                "stopsLabel": stops_label,
+                "duration": duration,
+                "price": price,
+                "recommended": False,
+                "live": True,
+            })
+
+        # Sort by cheapest price first (breaking ties with nonstop first)
+        flights.sort(key=lambda f: (f["price"], 0 if f["nonstop"] else 1))
+        if flights:
+            # Mark best nonstop or cheapest as recommended
+            nonstops = [f for f in flights if f["nonstop"]]
+            if nonstops:
+                nonstops[0]["recommended"] = True
+            else:
+                flights[0]["recommended"] = True
+        return flights[:6]
+
     async def search_flights(self, query: str, location: dict[str, Any] | None = None) -> dict[str, Any]:
         prefs = self.store.get_preferences()
         origin, dest = self.parse_route(query, location=location)
@@ -217,7 +280,7 @@ class BosiBrowserAgent:
 
         # REAL pre-filled live flight booking URLs
         live_links = {
-            "googleFlights": f"https://www.google.com/travel/flights?q=Flights+from+{orig_q}+to+{dest_q}+on+{date_iso}",
+            "googleFlights": f"https://www.google.com/travel/flights?q=One+way+flights+from+{orig_q}+to+{dest_q}+on+{date_iso}&curr=THB&hl=th",
             "skyscanner": (
                 f"https://www.skyscanner.co.th/transport/flights/{orig_code.lower()}/{dest_code.lower()}/{yymmdd}/"
                 if dest_code.isascii() and len(dest_code) == 3
@@ -226,28 +289,39 @@ class BosiBrowserAgent:
             "tripcom": (
                 f"https://th.trip.com/flights/showfarefirst?dcity={orig_code}&acity={dest_code}&ddate={date_iso}&triptype=ow"
                 if dest_code.isascii() and len(dest_code) == 3
-                else f"https://th.trip.com/flights/?locale=th-TH"
+                else "https://th.trip.com/flights/?locale=th-TH"
             ),
             "traveloka": (
                 f"https://www.traveloka.com/th-th/flight/fullsearch?ap={orig_code}.{dest_code}&dt={dd_mm_yyyy}.NA&ps=1.0.0&sc=ECONOMY"
                 if dest_code.isascii() and len(dest_code) == 3
-                else f"https://www.traveloka.com/th-th/flight"
+                else "https://www.traveloka.com/th-th/flight"
             ),
         }
 
-        live_title = await self._try_live_playwright_check(live_links["googleFlights"])
+        # Fetch ACTUAL LIVE PRICES from Google Flights!
+        dest_lookup = dest_code if (dest_code.isascii() and len(dest_code) == 3) else dest["city"]
+        live_flights = self._fetch_live_google_flights(orig_code, dest_lookup, date_iso)
+        is_live_price = len(live_flights) > 0
 
-        airlines = dest.get("airlines") or ["Thai Airways", "Thai AirAsia", "Singapore Airlines"]
-        a1 = airlines[0]
-        a2 = airlines[1] if len(airlines) > 1 else airlines[0]
-        a3 = airlines[2] if len(airlines) > 2 else airlines[0]
-        base_price = int(dest.get("basePrice", 6900))
-
-        flights = [
-            {"id": f"{orig_code}-{dest_code} #1", "airline": a1, "depart": "08:15", "arrive": "เช้า-บ่าย", "nonstop": True, "price": base_price, "recommended": True},
-            {"id": f"{orig_code}-{dest_code} #2", "airline": a2, "depart": "10:40", "arrive": "บ่าย", "nonstop": True, "price": base_price + 1150, "recommended": False},
-            {"id": f"{orig_code}-{dest_code} #3", "airline": a3, "depart": "14:20", "arrive": "เย็น", "nonstop": False, "price": max(990, base_price - 750), "recommended": False},
-        ]
+        if is_live_price:
+            flights = live_flights
+            selected_idx = next((i for i, f in enumerate(flights) if f.get("recommended")), 0)
+            best_f = flights[selected_idx]
+            best_duration = best_f.get("duration") or dest["duration"]
+        else:
+            airlines = dest.get("airlines") or ["Thai Airways", "Thai AirAsia", "Singapore Airlines"]
+            a1 = airlines[0]
+            a2 = airlines[1] if len(airlines) > 1 else airlines[0]
+            a3 = airlines[2] if len(airlines) > 2 else airlines[0]
+            base_price = int(dest.get("basePrice", 6900))
+            flights = [
+                {"id": f"{orig_code}-{dest_code} #1", "airline": a1, "depart": "08:15", "arrive": "", "nonstop": True, "stopsLabel": "บินตรง", "duration": dest["duration"], "price": base_price, "recommended": True, "live": False},
+                {"id": f"{orig_code}-{dest_code} #2", "airline": a2, "depart": "10:40", "arrive": "", "nonstop": True, "stopsLabel": "บินตรง", "duration": dest["duration"], "price": base_price + 1150, "recommended": False, "live": False},
+                {"id": f"{orig_code}-{dest_code} #3", "airline": a3, "depart": "14:20", "arrive": "", "nonstop": False, "stopsLabel": "แวะพัก 1 ครั้ง", "duration": dest["duration"], "price": max(990, base_price - 750), "recommended": False, "live": False},
+            ]
+            selected_idx = 0
+            best_f = flights[0]
+            best_duration = dest["duration"]
 
         draft = {
             "draftId": "dr_" + uuid.uuid4().hex[:6],
@@ -255,24 +329,26 @@ class BosiBrowserAgent:
             "title": f"เที่ยวบิน {orig_code} → {dest_code} ({dest['city']})",
             "originCode": orig_code,
             "originCity": origin["city"],
-            "airline": a1,
-            "flightNo": flights[0]["id"],
+            "airline": best_f["airline"],
+            "flightNo": best_f["id"],
             "date": date_label,
             "dateIso": date_iso,
-            "depart": flights[0]["depart"],
-            "duration": dest["duration"],
+            "depart": best_f["depart"],
+            "arrive": best_f.get("arrive", ""),
+            "duration": best_duration,
             "destCode": dest_code,
             "destCity": dest["city"],
-            "selectedFlightIdx": 0,
+            "selectedFlightIdx": selected_idx,
             "flights": flights,
             "seat": seat_code,
             "seatType": seat_type,
             "seatLabelTh": seat_label_th,
-            "price": flights[0]["price"],
+            "price": best_f["price"],
+            "isLivePrice": is_live_price,
+            "priceSource": "Google Flights (ราคาจริงสดๆ)" if is_live_price else "ราคาประมาณการ (กดปุ่ม Google Flights เพื่อดูราคาสด)",
             "middleSeatDiscount": 650,
             "liveUrl": live_links["googleFlights"],
             "liveLinks": live_links,
-            "livePageTitle": live_title,
             "requiresApproval": True,
         }
         self.pending_booking = draft

@@ -1050,7 +1050,7 @@
                 <span class="text-xs font-semibold">${escapeHtml(f.airline)} • ${f.id}</span>
                 ${f.recommended ? '<span class="px-1.5 py-0.5 rounded text-xs bg-[var(--secondary)] text-[var(--success)] font-medium">Bosi แนะนำ</span>' : ''}
               </div>
-              <div class="text-xs text-[var(--muted-foreground)] mt-0.5">ออก ${f.depart} น. • ${f.nonstop ? 'บินตรง (Nonstop)' : 'ต่อเครื่อง 1 ครั้ง'} • ${b.duration}</div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-0.5">ออก ${escapeHtml(f.depart)}${f.arrive ? ` → ถึง ${escapeHtml(f.arrive)}` : ""} น. • ${escapeHtml(f.stopsLabel || (f.nonstop ? "บินตรง (Nonstop)" : "ต่อเครื่อง"))} • ${escapeHtml(f.duration || b.duration || "")}</div>
             </div>
             <div class="text-right">
               <div class="text-sm font-semibold tabular-nums">฿${f.price.toLocaleString()}</div>
@@ -1084,8 +1084,8 @@
           </div>` : ""}
           <div class="space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold">สายการบินหลักในเส้นทาง: ${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} (${escapeHtml(b.date)})</span>
-              <span class="text-[var(--muted-foreground)]">ราคาประมาณการ</span>
+              <span class="font-semibold">เทียบราคาเที่ยวบิน: ${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} (${escapeHtml(b.date)})</span>
+              <span class="${b.isLivePrice ? "text-[var(--success)] font-semibold" : "text-[var(--muted-foreground)]"}">${escapeHtml(b.priceSource || (b.isLivePrice ? "🟢 ราคาจริงสดๆ จาก Google Flights" : "ราคาประมาณการ"))}</span>
             </div>
             <div class="space-y-2">${flightsHtml}</div>
           </div>
@@ -1807,14 +1807,19 @@
       if (data.kind === "shopping") {
         const offersHtml = (data.offers || []).map(o => `
           <div class="rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${o.isBest ? "border-[var(--primary)] bg-[var(--card)]" : "border-[var(--border)] bg-[var(--content)]"}">
-            <div class="space-y-0.5 min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-xs font-semibold">${escapeHtml(o.store)}</span>
-                ${o.isBest ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--secondary)] text-[var(--success)]">🏆 ถูกที่สุด</span>' : (o.badge ? `<span class="px-2 py-0.5 rounded-full text-xs bg-[var(--secondary)] text-[var(--muted-foreground)]">${escapeHtml(o.badge)}</span>` : "")}
+            <div class="flex items-center gap-3 min-w-0 flex-1">
+              ${o.image ? `<img src="${escapeHtml(o.image)}" alt="" class="w-12 h-12 rounded-lg object-cover bg-white border border-[var(--border)] shrink-0" />` : ""}
+              <div class="space-y-0.5 min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-xs font-semibold">${escapeHtml(o.store)}</span>
+                  ${o.isBest ? '<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--secondary)] text-[var(--success)]">🏆 ถูกที่สุด</span>' : (o.badge ? `<span class="px-2 py-0.5 rounded-full text-xs bg-[var(--secondary)] text-[var(--muted-foreground)]">${escapeHtml(o.badge)}</span>` : "")}
+                  ${o.live ? '<span class="px-1.5 py-0.5 rounded text-xs bg-[var(--secondary)] text-[var(--success)]">ราคาสด</span>' : ""}
+                </div>
+                ${o.productTitle ? `<div class="text-xs font-medium truncate">${escapeHtml(o.productTitle)}</div>` : ""}
+                <div class="text-xs text-[var(--muted-foreground)] truncate">${escapeHtml(o.shipping || "")}</div>
               </div>
-              <div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(o.shipping || "")} • ${escapeHtml(o.rating || "4.8 ★")}</div>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 shrink-0">
               <div class="text-right">
                 <div class="text-base font-bold tabular-nums">฿${Number(o.price || 0).toLocaleString()}</div>
               </div>
@@ -1839,6 +1844,7 @@
             <div class="space-y-2">${offersHtml}</div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <span class="text-xs text-[var(--muted-foreground)]">เช็กราคาสดเพิ่มที่:</span>
+              ${ql.priceza ? `<a href="${escapeHtml(ql.priceza)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">📊 Priceza TH ↗</a>` : ""}
               <a href="${escapeHtml(ql.shopee || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🧡 Shopee TH ↗</a>
               <a href="${escapeHtml(ql.lazada || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">💙 Lazada TH ↗</a>
               <a href="${escapeHtml(ql.google || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🔍 Google Shopping ↗</a>

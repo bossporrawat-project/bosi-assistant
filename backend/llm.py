@@ -381,15 +381,19 @@ class BosiBrain:
                 "memories": self.store.list_memories(),
             }
 
-        # 3. Flight Booking (Real Routes + Nearest GPS Airport + Pre-filled Live Search Links)
+        # 3. Flight Booking (Real Live Google Flights Prices + Pre-filled Live Search Links)
         if any(k in lower for k in ["จองตั๋ว", "ตั๋วเครื่องบิน", "เที่ยวบิน", "flight", "บินไป"]):
             draft = await self.agent.search_flights(text, location=location)
             self.last_emotion = "idle"
+            src_badge = "🟢 ราคาจริงสดๆ จาก Google Flights" if draft.get("isLivePrice") else "ราคาประมาณการ"
+            top_lines = "\n".join(
+                f"  {i+1}. {f['airline']} — ฿{f['price']:,} (ออก {f['depart']} น. • {f.get('stopsLabel', 'บินตรง')})"
+                for i, f in enumerate(draft["flights"][:3])
+            )
             reply = (
-                f"ค้นหาเที่ยวบินจริงเส้นทาง **{draft['originCode']} → {draft['destCode']} ({draft['destCity']})** วันเดินทาง **{draft['date']}** ให้แล้วครับ!\n"
-                f"• สายการบินหลักในเส้นทางนี้: {draft['airline']} (ราคาประมาณการเริ่มต้น ฿{draft['price']:,})\n"
-                f"• Bosi เตรียมลิงก์ค้นหาราคาจริงบน **Google Flights / Skyscanner / Trip.com / Traveloka** แบบกรอกเส้นทางและวันที่ให้ครบแล้ว กดเปิดจองจริงทางฝั่งขวาได้เลย\n"
-                f"• และล็อกที่นั่งจำลอง **{draft['seat']} ({draft['seatLabelTh']})** ไว้ให้ — พิมพ์ \"จองเลย\" เพื่อบันทึกลงปฏิทิน Bosi ได้ครับ"
+                f"✈️ เทียบราคาตั๋ว **{draft['originCode']} → {draft['destCode']} ({draft['destCity']})** วันที่ **{draft['date']}** ({src_badge}):\n"
+                f"{top_lines}\n"
+                f"• กดดูทั้งหมดและเปิดจองจริงบน **Google Flights / Skyscanner / Trip.com** ทางฝั่งขวาได้เลยครับ"
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
@@ -441,14 +445,19 @@ class BosiBrain:
             )
             return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
 
-        # 5.3 Shopping Search & Multi-Store Price Comparison
+        # 5.3 Shopping Search & Multi-Store Live Price Comparison
         if any(k in lower for k in ["หาของ", "อยากซื้อ", "อยากจะซื้อ", "หาซื้อ", "เทียบราคา", "เปรียบเทียบราคา", "เช็คราคา", "เช็กราคา", "shopee", "lazada"]):
             data = compare_shopping(text, gemini_fn=gemini_fn)
             self.last_emotion = "happy"
+            src_badge = "🟢 ราคาจริงสดๆ จาก Priceza Thailand" if data.get("isLivePrice") else "ราคาประมาณการ"
+            offer_lines = "\n".join(
+                f"  {i+1}. {o['store']} — ฿{int(o['price']):,}"
+                for i, o in enumerate(data["offers"][:3])
+            )
             reply = (
-                f"🛒 เทียบราคา **{data['product']}** ให้แล้วครับ!\n"
-                f"• ถูกที่สุดตอนนี้: **{data['bestStore']}** ราคา **฿{int(data['bestPrice']):,}** (ประหยัดได้สูงสุด ฿{data['savings']:,})\n"
-                f"ดูตารางเทียบราคาและกดลิงก์ไปหน้าร้านจริงทางฝั่งขวาได้เลยครับ"
+                f"🛒 เทียบราคา **{data['product']}** ({src_badge}):\n"
+                f"{offer_lines}\n"
+                f"• ถูกที่สุด: **{data['bestStore']}** (ประหยัดได้สูงสุด ฿{data['savings']:,}) — ดูรูปสินค้าและกดไปหน้าร้านจริงทางฝั่งขวาได้เลยครับ"
             )
             return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
 
