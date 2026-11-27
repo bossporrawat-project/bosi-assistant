@@ -201,7 +201,7 @@ class TestBosiBackend(unittest.TestCase):
         self.assertTrue(bool(p_art["lifestyle"]["youtubeId"]))
 
     def test_real_hotels_nearby_restaurants_seatmap_and_ha(self) -> None:
-        from backend.amadeus_client import fetch_real_seatmap
+        from backend.duffel_client import fetch_duffel_seatmap, parse_duffel_seatmap_response
 
         # Live Google Hotels fetch sorted ascending by pricePerNight
         ht = asyncio.run(self.brain.process_message("จองโรงแรมเชียงใหม่ 2 คืน"))
@@ -219,10 +219,42 @@ class TestBosiBackend(unittest.TestCase):
         self.assertEqual(food["lifestyle"]["kind"], "food")
         self.assertGreaterEqual(len(food["lifestyle"]["items"]), 1)
 
-        # Amadeus SeatMap gracefully handles missing credentials
-        sm = fetch_real_seatmap("BKK", "NRT", "2026-12-20", client_id="", client_secret="")
+        # Duffel SeatMap gracefully handles missing credentials
+        sm = fetch_duffel_seatmap("BKK", "NRT", "2026-12-20", api_token="")
         self.assertFalse(sm["ok"])
         self.assertEqual(sm["error"], "missing_credentials")
+
+        # Duffel v2 seat map parser handles sections/aisles, exit_row, free & paid seats, occupied seats
+        sample_duffel = {
+            "data": [{
+                "cabins": [{
+                    "cabin_class": "economy",
+                    "rows": [
+                        {
+                            "sections": [
+                                {"elements": [
+                                    {"type": "seat", "designator": "14A", "available_services": [{"total_amount": "0.0", "total_currency": "THB"}]},
+                                    {"type": "seat", "designator": "14B", "available_services": []},
+                                    {"type": "seat", "designator": "14C", "available_services": [{"total_amount": "450.0", "total_currency": "THB"}]},
+                                ]},
+                                {"elements": [
+                                    {"type": "seat", "designator": "14D", "available_services": [{"total_amount": "450.0", "total_currency": "THB"}]},
+                                ]},
+                            ]
+                        },
+                        {"sections": [{"elements": [{"type": "exit_row"}]}]},
+                    ],
+                }]
+            }]
+        }
+        parsed = parse_duffel_seatmap_response(
+            sample_duffel, origin_iata="BKK", dest_iata="NRT", date_iso="2026-12-20", flight_code="TG640"
+        )
+        self.assertTrue(parsed["ok"])
+        self.assertEqual(parsed["totalSeats"], 4)
+        self.assertEqual(parsed["availableCount"], 3)
+        self.assertTrue(any(cell.get("type") == "aisle" for cell in parsed["rows"][0]))
+        self.assertEqual(parsed["rows"][1][0]["type"], "exit_row")
 
         # Home Assistant gracefully handles missing credentials
         ha = self.smarthome.fetch_live_ha_devices("", "")

@@ -511,14 +511,16 @@
         </div>
 
         <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
-          <div class="flex items-center justify-between">
-            <span class="font-medium">✈️ Amadeus GDS (ฟรี — ดูผังที่นั่งว่างจริง)</span>
-            <a href="https://developers.amadeus.com" target="_blank" rel="noopener" class="text-xs underline text-[var(--warning)]">สมัครฟรี ↗</a>
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium">✈️ Duffel API (ฟรี — ดูผังที่นั่งเครื่องบินจริง)</span>
+            <div class="flex items-center gap-2">
+              <button id="testDuffelBtn" type="button" class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">ทดสอบโทเค็น</button>
+              <a href="https://app.duffel.com/join" target="_blank" rel="noopener" class="text-xs underline text-[var(--warning)]">สมัครฟรี ↗</a>
+            </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="amadeusIdInput" type="text" placeholder="Amadeus Client ID" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
-            <input id="amadeusSecretInput" type="password" placeholder="Amadeus Client Secret" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
-          </div>
+          <input id="duffelTokenInput" type="password" placeholder="Duffel Access Token (duffel_test_... หรือ duffel_live_...)" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+          <p class="text-[11px] text-[var(--muted-foreground)]">วิธีรับฟรี: สมัครที่ app.duffel.com → Developers → Access Tokens → Create token (Amadeus Self-Service ปิดบริการแล้วเมื่อ ก.ค. 2026)</p>
+          <p id="duffelTestResult" class="hidden text-xs"></p>
         </div>
 
         <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
@@ -567,8 +569,7 @@
       passengerName: localStorage.getItem('bosi_name') || 'คุณ',
       parcelInstruction: localStorage.getItem('bosi_parcel') || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ ขอบคุณครับ',
       geminiApiKey: localStorage.getItem('bosi_gemini_key') || '',
-      amadeusClientId: localStorage.getItem('bosi_amadeus_id') || '',
-      amadeusClientSecret: localStorage.getItem('bosi_amadeus_secret') || '',
+      duffelApiToken: localStorage.getItem('bosi_duffel_token') || '',
       haUrl: localStorage.getItem('bosi_ha_url') || '',
       haToken: localStorage.getItem('bosi_ha_token') || '',
       haLiveDevices: [],
@@ -1123,10 +1124,11 @@
           </div>
           <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="font-semibold">💺 ผังที่นั่งจริงของเครื่องบิน (Amadeus GDS)</span>
+              <span class="font-semibold">💺 ผังที่นั่งจริงของเครื่องบิน (Duffel API v2)</span>
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" onclick="loadRealSeatMap()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">🔄 ดึงที่นั่งว่างจริง</button>
-                <a href="https://seatmaps.com/airlines/" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)]">ดูผังรุ่นเครื่อง ↗</a>
+                <a href="https://seatmaps.com/airlines/" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)]">SeatMaps ↗</a>
+                <a href="https://www.aerolopa.com/" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)]">AeroLOPA ↗</a>
               </div>
             </div>
             <div id="realSeatMapContainer" class="text-xs text-[var(--muted-foreground)] space-y-2">
@@ -1141,8 +1143,14 @@
       const sm = state.realSeatMap;
       if (sm && sm.ok && Array.isArray(sm.rows) && sm.rows.length > 0 && sm.origin === (b.originCode || "BKK") && sm.destination === b.destCode && sm.dateIso === b.dateIso) {
         const rowsHtml = sm.rows.map(row => `
-          <div class="flex flex-wrap justify-center gap-1">
+          <div class="flex flex-wrap items-center justify-center gap-1">
             ${row.map(s => {
+              const t = s.type || "seat";
+              if (t === "aisle") return `<div class="w-4 text-center text-[10px] text-[var(--muted-foreground)] select-none">|</div>`;
+              if (t === "exit_row") return `<span class="px-2 py-1 rounded text-[10px] font-semibold bg-[var(--secondary)] text-[var(--warning)] border border-[var(--border)]">🚪 EXIT</span>`;
+              if (t === "lavatory") return `<span class="px-2 py-1 rounded text-[10px] bg-[var(--secondary)] text-[var(--muted-foreground)]">🚻 WC</span>`;
+              if (t === "galley") return `<span class="px-2 py-1 rounded text-[10px] bg-[var(--secondary)] text-[var(--muted-foreground)]">🍽️ Galley</span>`;
+              if (t === "empty" || t === "bassinet") return `<div class="w-9 h-8 rounded border border-dashed border-[var(--border)] opacity-40 flex items-center justify-center text-[10px]">${t === "bassinet" ? "👶" : ""}</div>`;
               const avail = s.status === "AVAILABLE";
               const selected = b.seat === s.number;
               const cls = selected
@@ -1150,23 +1158,24 @@
                 : (avail
                   ? "bg-[var(--content)] text-[var(--foreground)] border border-[var(--success)] hover:opacity-85 cursor-pointer"
                   : "bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-40 cursor-not-allowed");
-              const tip = avail ? `${s.number} ว่าง${s.price ? ` (+${s.price} ${s.currency})` : ""}` : `${s.number} ไม่ว่าง (${s.status})`;
+              const priceLabel = s.price && Number(s.price) > 0 ? ` (+${s.price} ${s.currency})` : (avail ? " (ฟรี)" : "");
+              const tip = avail ? `${s.number} ว่าง${priceLabel}` : `${s.number} ไม่ว่าง`;
               return `<button type="button" ${avail ? `onclick="selectRealSeat('${escapeHtml(s.number)}')"` : "disabled"} title="${escapeHtml(tip)}" class="w-9 h-8 rounded text-xs font-mono ${cls}">${escapeHtml(s.number)}</button>`;
             }).join("")}
           </div>
         `).join("");
         return `
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--success)] font-medium">
-            <span>🟢 ผังที่นั่งจริง: เที่ยวบิน ${escapeHtml(sm.flightCode)} (เครื่อง ${escapeHtml(sm.aircraft || "-")}) • ว่าง ${sm.availableCount}/${sm.totalSeats} ที่นั่ง</span>
+            <span>🟢 ผังที่นั่งจริง: ${escapeHtml(sm.airline ? sm.airline + " • " : "")}${escapeHtml(sm.flightCode)} (${escapeHtml(sm.aircraft || sm.cabinClass || "Economy")}) • ว่าง ${sm.availableCount}/${sm.totalSeats} ที่นั่ง</span>
             <span>${escapeHtml(sm.source)}</span>
           </div>
-          <div class="space-y-1.5 pt-1">${rowsHtml}</div>
+          <div class="space-y-1.5 pt-1 overflow-x-auto">${rowsHtml}</div>
         `;
       }
       return `
         <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 space-y-1.5">
           <div>🧠 ความจำของคุณ: <strong>${b.seatType === "window" ? "ชอบริมหน้าต่าง (Window)" : "ชอบริมทางเดิน (Aisle) ไม่เอาตรงกลาง"}</strong></div>
-          <div>กดปุ่ม <strong>"🔄 ดึงที่นั่งว่างจริง"</strong> ด้านบนเพื่อดึงผังที่นั่งจริงจากระบบสายการบิน <strong>Amadeus GDS</strong> (สมัครคีย์ฟรีที่ <a href="https://developers.amadeus.com" target="_blank" rel="noopener" class="underline text-[var(--warning)]">developers.amadeus.com</a> แล้วใส่ในปุ่ม ⚙️ ตั้งค่า ได้เลยครับ)</div>
+          <div>กดปุ่ม <strong>"🔄 ดึงที่นั่งว่างจริง"</strong> ด้านบนเพื่อดึงผังที่นั่งจริงผ่าน <strong>Duffel API v2</strong> (สมัครโทเค็นฟรีที่ <a href="https://app.duffel.com/join" target="_blank" rel="noopener" class="underline text-[var(--warning)]">app.duffel.com</a> → Developers → Access Tokens แล้ววางในปุ่ม ⚙️ ตั้งค่า ได้เลยครับ)</div>
         </div>
       `;
     }
@@ -1174,7 +1183,7 @@
     window.selectRealSeat = function(num) {
       if (!state.pendingBooking) return;
       state.pendingBooking.seat = num;
-      addTrace(`เลือกที่นั่งจริงจาก Amadeus: ${num}`);
+      addTrace(`เลือกที่นั่งจริงจาก Duffel: ${num}`);
       renderFlightWorkspace();
     };
 
@@ -1182,7 +1191,7 @@
       const b = state.pendingBooking;
       if (!b || b.type !== "flight") return;
       const box = document.getElementById("realSeatMapContainer");
-      if (box) box.innerHTML = `<div class="py-3 text-center">⏳ กำลังดึงผังที่นั่งจริงจาก Amadeus GDS (${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} วันที่ ${escapeHtml(b.dateIso)})...</div>`;
+      if (box) box.innerHTML = `<div class="py-3 text-center">⏳ กำลังดึงผังที่นั่งจริงจาก Duffel API v2 (${escapeHtml(b.originCode || "BKK")} → ${escapeHtml(b.destCode)} วันที่ ${escapeHtml(b.dateIso)})...</div>`;
       try {
         const res = await apiFetch("/api/agent/seatmap", {
           method: "POST",
@@ -1190,8 +1199,7 @@
             origin: b.originCode || "BKK",
             destination: b.destCode,
             date_iso: b.dateIso,
-            amadeus_client_id: state.amadeusClientId || null,
-            amadeus_client_secret: state.amadeusClientSecret || null
+            duffel_api_token: state.duffelApiToken || null
           })
         });
         if (res && res.ok) {
@@ -1201,7 +1209,7 @@
           return;
         }
         const errMsg = res?.error === "missing_credentials"
-          ? "ยังไม่ได้ใส่ Amadeus Client ID / Secret — กดปุ่ม ⚙️ ตั้งค่า มุมขวาบนเพื่อใส่คีย์ Amadeus ฟรีได้เลยครับ"
+          ? "ยังไม่ได้ใส่ Duffel Access Token — สมัครฟรีที่ app.duffel.com แล้วกดปุ่ม ⚙️ ตั้งค่า มุมขวาบนเพื่อวางโทเค็นได้เลยครับ"
           : (res?.error || "ไม่สามารถดึงผังที่นั่งได้");
         if (box) box.innerHTML = `<div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 text-[var(--warning)]">⚠️ ${escapeHtml(errMsg)}</div>`;
       } catch (_) {
@@ -2475,17 +2483,44 @@
       el.parcelDropInput.value = state.parcelInstruction;
       el.backendUrlInput.value = state.backendUrl;
       el.geminiKeyInput.value = state.geminiApiKey;
-      const amId = document.getElementById("amadeusIdInput");
-      const amSec = document.getElementById("amadeusSecretInput");
+      const dfTok = document.getElementById("duffelTokenInput");
       const haU = document.getElementById("haUrlInput");
       const haT = document.getElementById("haTokenInput");
-      if (amId) amId.value = state.amadeusClientId;
-      if (amSec) amSec.value = state.amadeusClientSecret;
+      if (dfTok) dfTok.value = state.duffelApiToken;
       if (haU) haU.value = state.haUrl;
       if (haT) haT.value = state.haToken;
       el.settingsModal.classList.remove('hidden');
     });
     el.closeSettingsBtn.addEventListener('click', () => el.settingsModal.classList.add('hidden'));
+    const testDuffelBtn = document.getElementById("testDuffelBtn");
+    const duffelTestResult = document.getElementById("duffelTestResult");
+    if (testDuffelBtn && duffelTestResult) {
+      testDuffelBtn.addEventListener("click", async () => {
+        const tok = (document.getElementById("duffelTokenInput")?.value || "").trim();
+        duffelTestResult.classList.remove("hidden");
+        duffelTestResult.className = "text-xs text-[var(--muted-foreground)]";
+        duffelTestResult.textContent = "กำลังทดสอบโทเค็น Duffel API v2...";
+        try {
+          const res = await apiFetch("/api/test-duffel", {
+            method: "POST",
+            body: JSON.stringify({ duffel_api_token: tok || null })
+          });
+          if (res && res.ok) {
+            state.duffelApiToken = tok;
+            localStorage.setItem("bosi_duffel_token", tok);
+            duffelTestResult.className = "text-xs text-[var(--success)] font-medium";
+            duffelTestResult.textContent = `✅ เชื่อมต่อสำเร็จ! (${res.status}) พร้อมดึงผังที่นั่งจริงแล้ว`;
+            addTrace(`เชื่อมต่อ Duffel API สำเร็จ (${res.mode})`);
+          } else {
+            duffelTestResult.className = "text-xs text-[var(--error)]";
+            duffelTestResult.textContent = `❌ ${res?.error === "missing_credentials" ? "กรุณาวาง Duffel Access Token ก่อนกดทดสอบ" : (res?.error || "เชื่อมต่อไม่สำเร็จ")}`;
+          }
+        } catch (_) {
+          duffelTestResult.className = "text-xs text-[var(--error)]";
+          duffelTestResult.textContent = "❌ ติดต่อเซิร์ฟเวอร์ทดสอบ Duffel ไม่สำเร็จ";
+        }
+      });
+    }
     const testGeminiBtn = document.getElementById("testGeminiBtn");
     const geminiTestResult = document.getElementById("geminiTestResult");
     if (testGeminiBtn && geminiTestResult) {
@@ -2557,12 +2592,10 @@
       localStorage.setItem('bosi_parcel', state.parcelInstruction);
       localStorage.setItem('bosi_backend_url', state.backendUrl);
       localStorage.setItem('bosi_gemini_key', state.geminiApiKey);
-      const amId = document.getElementById("amadeusIdInput");
-      const amSec = document.getElementById("amadeusSecretInput");
+      const dfTok = document.getElementById("duffelTokenInput");
       const haU = document.getElementById("haUrlInput");
       const haT = document.getElementById("haTokenInput");
-      if (amId) { state.amadeusClientId = amId.value.trim(); localStorage.setItem("bosi_amadeus_id", state.amadeusClientId); }
-      if (amSec) { state.amadeusClientSecret = amSec.value.trim(); localStorage.setItem("bosi_amadeus_secret", state.amadeusClientSecret); }
+      if (dfTok) { state.duffelApiToken = dfTok.value.trim(); localStorage.setItem("bosi_duffel_token", state.duffelApiToken); }
       if (haU) { state.haUrl = haU.value.trim(); localStorage.setItem("bosi_ha_url", state.haUrl); }
       if (haT) { state.haToken = haT.value.trim(); localStorage.setItem("bosi_ha_token", state.haToken); }
       if (state.backendOnline) {

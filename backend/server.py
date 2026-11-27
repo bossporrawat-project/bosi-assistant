@@ -193,13 +193,35 @@ class SeatMapRequest(BaseModel):
     origin: str
     destination: str
     date_iso: str
+    duffel_api_token: str | None = None
     amadeus_client_id: str | None = None
     amadeus_client_secret: str | None = None
-    amadeus_env: str = "test"
+    amadeus_env: str = "production"
+
+
+class DuffelTestRequest(BaseModel):
+    duffel_api_token: str | None = None
+
+
+@app.post("/api/test-duffel")
+def test_duffel(req: DuffelTestRequest) -> dict[str, Any]:
+    from .duffel_client import test_duffel_token
+
+    return test_duffel_token(req.duffel_api_token)
 
 
 @app.post("/api/agent/seatmap")
 def get_real_seatmap(req: SeatMapRequest) -> dict[str, Any]:
+    from .duffel_client import fetch_duffel_seatmap
+
+    if req.duffel_api_token or settings.duffel_api_token or not (req.amadeus_client_id and req.amadeus_client_secret):
+        return fetch_duffel_seatmap(
+            origin_iata=req.origin,
+            dest_iata=req.destination,
+            date_iso=req.date_iso,
+            api_token=req.duffel_api_token,
+        )
+
     from .amadeus_client import fetch_real_seatmap
 
     return fetch_real_seatmap(

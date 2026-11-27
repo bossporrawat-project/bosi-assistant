@@ -51,10 +51,13 @@ class Settings:
     ha_url: str = os.getenv("HOME_ASSISTANT_URL", "")
     ha_token: str = os.getenv("HOME_ASSISTANT_TOKEN", "")
 
-    # Amadeus GDS (Real Aircraft SeatMap API — Free Sandbox at developers.amadeus.com)
+    # Duffel API v2 (Real Aircraft SeatMap API — Free Self-Service Sandbox at app.duffel.com)
+    duffel_api_token: str = os.getenv("DUFFEL_API_TOKEN", "")
+
+    # Optional: Amadeus Enterprise API (Self-Service portal was decommissioned July 17, 2026)
     amadeus_client_id: str = os.getenv("AMADEUS_CLIENT_ID", "")
     amadeus_client_secret: str = os.getenv("AMADEUS_CLIENT_SECRET", "")
-    amadeus_env: str = os.getenv("AMADEUS_ENV", "test")
+    amadeus_env: str = os.getenv("AMADEUS_ENV", "production")
 
 
 settings = Settings()
