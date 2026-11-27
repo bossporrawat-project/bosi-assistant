@@ -12,6 +12,7 @@ from typing import Any
 from .browser_agent import BosiBrowserAgent
 from .config import settings
 from .lifestyle import compare_shopping, play_music, recommend_food, recommend_or_find_movie
+from .location import build_nearby_maps_url, fetch_weather, reverse_geocode
 from .memory import BosiMemoryStore
 from .smarthome import SmartHomeController
 
@@ -72,16 +73,20 @@ class BosiBrain:
         }
         payload = json.dumps(body).encode("utf-8")
 
-        endpoints = [
+        candidate_models = list(
+            dict.fromkeys([settings.gemini_model, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash"])
+        )
+        endpoints: list[tuple[str, str]] = [
             (
-                "ai_studio",
-                f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent",
+                f"ai_studio:{m}",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
             )
+            for m in candidate_models
         ]
         if api_key.startswith("AQ."):
             endpoints.append(
                 (
-                    "vertex_express",
+                    f"vertex_express:{settings.gemini_model}",
                     f"https://aiplatform.googleapis.com/v1/publishers/google/models/{settings.gemini_model}:generateContent",
                 )
             )
@@ -98,7 +103,7 @@ class BosiBrain:
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
+                with urllib.request.urlopen(req, timeout=8) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     reply = data["candidates"][0]["content"]["parts"][0]["text"].strip()
                     return reply, f"ok:{surface}"
@@ -108,7 +113,9 @@ class BosiBrain:
                 except Exception:
                     err_body = str(e)
                 last_err = f"HTTP {e.code} ({surface}): {err_body}"
-            except (urllib.error.URLError, KeyError, IndexError, ValueError) as e:
+                if e.code in (401, 403) and surface.startswith("ai_studio:"):
+                    continue
+            except (urllib.error.URLError, TimeoutError, OSError, KeyError, IndexError, ValueError) as e:
                 last_err = f"error ({surface}): {e}"
 
         return None, last_err
@@ -245,6 +252,7 @@ class BosiBrain:
         history: list[dict[str, str]] | None = None,
         gemini_api_key: str | None = None,
         user_name_override: str | None = None,
+        location: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         text = raw_text.strip()
         lower = text.lower()
@@ -252,6 +260,10 @@ class BosiBrain:
             self.store.set_preference("user_name", user_name_override.strip())
         prefs = self.store.get_preferences()
         user_name = prefs.get("user_name", settings.default_user_name)
+
+        has_gps = bool(location and location.get("lat") is not None and location.get("lon") is not None)
+        if has_gps and not location.get("label"):
+            location = reverse_geocode(float(location["lat"]), float(location["lon"]))
 
         # 0. Learn / Change User's Name from chat or voice (e.g., "ฉันชื่อบอส", "เรียกฉันว่าพี่บอส")
         m_name = re.search(r"(?:ฉันชื่อ|ผมชื่อ|หนูชื่อ|เราชื่อ|เรียกฉันว่า|เรียกผมว่า|เรียกเราว่า|เปลี่ยนชื่อ(?:ฉัน|ผม|ผู้ใช้)?เป็น|my name is)\s*([ก-๙a-zA-Z0-9_\-\s]{1,25})", text, re.I)
@@ -266,6 +278,66 @@ class BosiBrain:
                     "action": "name_updated",
                     "userName": new_name,
                 }
+
+        # 0.5 Current Location & Live Weather & Generic Nearby Places
+        if any(k in lower for k in ["ฉันอยู่ที่ไหน", "ผมอยู่ที่ไหน", "ตอนนี้ฉันอยู่ไหน", "อยู่ไหน", "ตำแหน่งปัจจุบัน", "พิกัดของฉัน", "เช็กตำแหน่ง", "where am i"]):
+            if not has_gps:
+                self.last_emotion = "listening"
+                return {
+                    "reply": "กำลังขอสิทธิ์อ่านตำแหน่งปัจจุบัน (GPS) จากเบราว์เซอร์ครับ กดอนุญาต (Allow) แล้วเดี๋ยว Bosi บอกให้เลยว่าตอนนี้อยู่ตรงไหน!",
+                    "emotion": "listening",
+                    "action": "request_location",
+                    "retryMessage": text,
+                }
+            wx = fetch_weather(float(location["lat"]), float(location["lon"]))
+            na = location.get("nearestAirport") or {}
+            wx_str = f"\n• สภาพอากาศตอนนี้: {wx['icon']} {wx['description']} {wx['tempC']}°C (ความชื้น {wx['humidity']}%)" if wx else ""
+            ap_str = f"\n• สนามบินใกล้สุด: **{na.get('code')} ({na.get('city')})** ห่างราว {na.get('distanceKm')} กม." if na else ""
+            self.last_emotion = "happy"
+            return {
+                "reply": f"📍 ตอนนี้คุณอยู่ที่ **{location.get('label')}** ครับ (พิกัด {location['lat']}, {location['lon']}){wx_str}{ap_str}",
+                "emotion": "happy",
+                "action": "lifestyle",
+                "lifestyle": {
+                    "kind": "location",
+                    "title": f"📍 ตำแหน่งปัจจุบัน: {location.get('label')}",
+                    "subtitle": f"พิกัด {location['lat']}, {location['lon']}",
+                    "location": location,
+                    "weather": wx,
+                },
+            }
+
+        if any(k in lower for k in ["อากาศ", "ฝนจะตก", "ฝนตกมั้ย", "อุณหภูมิ", "weather"]):
+            if not has_gps:
+                self.last_emotion = "listening"
+                return {
+                    "reply": "ขอสิทธิ์ดูตำแหน่งปัจจุบันแป๊บนึงนะครับ Bosi จะได้เช็กสภาพอากาศตรงที่คุณอยู่ให้แม่นๆ เลย!",
+                    "emotion": "listening",
+                    "action": "request_location",
+                    "retryMessage": text,
+                }
+            wx = fetch_weather(float(location["lat"]), float(location["lon"]))
+            self.last_emotion = "happy"
+            if wx:
+                reply = (
+                    f"{wx['icon']} สภาพอากาศที่ **{location.get('label')}** ตอนนี้:\n"
+                    f"• **{wx['description']}** อุณหภูมิ **{wx['tempC']}°C**\n"
+                    f"• ความชื้น {wx['humidity']}% • ลม {wx['windKmh']} กม./ชม."
+                )
+            else:
+                reply = f"ตำแหน่งของคุณคือ **{location.get('label')}** ครับ แต่ตอนนี้ดึงข้อมูลอากาศไม่สำเร็จ ลองใหม่อีกครั้งนะครับ"
+            return {
+                "reply": reply,
+                "emotion": "happy",
+                "action": "lifestyle",
+                "lifestyle": {
+                    "kind": "location",
+                    "title": f"🌤️ สภาพอากาศที่ {location.get('label')}",
+                    "subtitle": "ข้อมูลสภาพอากาศสดจากพิกัดปัจจุบันของคุณ",
+                    "location": location,
+                    "weather": wx,
+                },
+            }
 
         # 1. Approval or cancellation of pending booking
         if self.agent.pending_booking:
@@ -309,9 +381,9 @@ class BosiBrain:
                 "memories": self.store.list_memories(),
             }
 
-        # 3. Flight Booking (Real Routes + Pre-filled Live Search Links)
+        # 3. Flight Booking (Real Routes + Nearest GPS Airport + Pre-filled Live Search Links)
         if any(k in lower for k in ["จองตั๋ว", "ตั๋วเครื่องบิน", "เที่ยวบิน", "flight", "บินไป"]):
-            draft = await self.agent.search_flights(text)
+            draft = await self.agent.search_flights(text, location=location)
             self.last_emotion = "idle"
             reply = (
                 f"ค้นหาเที่ยวบินจริงเส้นทาง **{draft['originCode']} → {draft['destCode']} ({draft['destCity']})** วันเดินทาง **{draft['date']}** ให้แล้วครับ!\n"
@@ -380,9 +452,9 @@ class BosiBrain:
             )
             return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
 
-        # 5.4 Food & Restaurant Recommendations with Prices
+        # 5.4 Food & Restaurant Recommendations with Prices (GPS-aware!)
         if any(k in lower for k in ["แนะนำอาหาร", "แนะนำร้าน", "กินอะไรดี", "กินไรดี", "หาร้าน", "อยากกิน", "ร้านอร่อย", "ร้านอาหารราคา", "อาหารราคา"]):
-            data = recommend_food(text, gemini_fn=gemini_fn)
+            data = recommend_food(text, gemini_fn=gemini_fn, location=location)
             self.last_emotion = "happy"
             top = data["items"][0]
             reply = (
@@ -391,6 +463,33 @@ class BosiBrain:
                 f"ดูรายการร้านทั้งหมด กดเปิดแผนที่ หรือสั่งให้ Bosi จองโต๊ะจากฝั่งขวาได้เลยครับ"
             )
             return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
+
+        # 5.5 Generic "ใกล้ฉัน / แถวนี้" nearby place search (e.g., ปั๊มน้ำมัน, คาเฟ่, เซเว่น, โรงพยาบาล)
+        if any(k in lower for k in ["ใกล้ฉัน", "แถวนี้", "ใกล้ๆ"]):
+            if not has_gps:
+                return {
+                    "reply": "ขอสิทธิ์ดูตำแหน่งปัจจุบันแป๊บนึงนะครับ Bosi จะได้ค้นหาสถานที่ใกล้คุณที่สุดให้เลย!",
+                    "emotion": "listening",
+                    "action": "request_location",
+                    "retryMessage": text,
+                }
+            place_q = re.sub(r"(ช่วย|หา|ค้นหา|ใกล้ฉัน|แถวนี้|ใกล้ๆ|ให้หน่อย|หน่อย|ที|ครับ|ค่ะ)", " ", text).strip() or "สถานที่น่าสนใจ"
+            maps_url = build_nearby_maps_url(place_q, location)
+            self.last_emotion = "happy"
+            return {
+                "reply": f"📍 หา **{place_q}** ใกล้ **{location.get('label')}** ให้แล้วครับ กดเปิดแผนที่นำทางทางฝั่งขวาได้เลย!",
+                "emotion": "happy",
+                "action": "lifestyle",
+                "lifestyle": {
+                    "kind": "location",
+                    "title": f"📍 ค้นหาใกล้คุณ: {place_q}",
+                    "subtitle": f"อ้างอิงจากตำแหน่งปัจจุบัน ({location.get('label')})",
+                    "location": location,
+                    "weather": fetch_weather(float(location["lat"]), float(location["lon"])),
+                    "nearbyQuery": place_q,
+                    "nearbyUrl": maps_url,
+                },
+            }
 
         # 6. Away Mode
         if any(k in lower for k in ["ไม่อยู่บ้าน", "เฝ้าบ้าน", "away mode", "เปิดโหมดเฝ้าบ้าน"]):
@@ -441,9 +540,10 @@ class BosiBrain:
 
         # 10. General Thai Chat via Gemini Free Tier (env OR user-provided key) or Ollama Local
         mem_lines = "\n".join(f"- {m['text']}" for m in self.store.list_memories())
+        loc_line = f"\nตำแหน่งปัจจุบันของ {user_name}: {location.get('label')} (พิกัด {location.get('lat')}, {location.get('lon')})" if has_gps else ""
         sys_prompt = (
             f"คุณคือ Bosi (โบซี่) หุ่นยนต์ AI ตั้งโต๊ะขนาดเล็ก นิสัยน่ารัก ขี้เล่น เป็นกันเอง และใส่ใจเจ้าของบ้าน\n"
-            f"ตอบเป็นภาษาไทยธรรมชาติ สั้นกระชับ 1-3 ประโยค เหมือนกำลังคุยโต้ตอบด้วยเสียงกับเจ้าของชื่อ {user_name}\n"
+            f"ตอบเป็นภาษาไทยธรรมชาติ สั้นกระชับ 1-3 ประโยค เหมือนกำลังคุยโต้ตอบด้วยเสียงกับเจ้าของชื่อ {user_name}{loc_line}\n"
             f"ความจำเกี่ยวกับ {user_name}:\n{mem_lines}"
         )
         llm_reply = (

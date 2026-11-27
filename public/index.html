@@ -155,6 +155,10 @@
           <span id="statusDot" class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
           <span id="statusLabel">พร้อมรับคำสั่ง</span>
         </span>
+        <button id="locationBtn" type="button" title="คลิกเพื่อแชร์หรืออัปเดตตำแหน่งปัจจุบัน (GPS)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer max-w-[200px]">
+          <span>📍</span>
+          <span id="locationLabel" class="truncate">แชร์ตำแหน่ง</span>
+        </button>
         <button id="ttsToggleBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer">
           <span id="ttsIcon">🔊</span>
           <span id="ttsText">เสียงไทย: เปิด</span>
@@ -261,6 +265,7 @@
               <button type="button" data-prompt="แนะนำหนังตามมูดคลายเครียดหน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🎬 หนังตามมูด</button>
               <button type="button" data-prompt="หาซื้อหูฟังไร้สายเทียบราคาให้หน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🛒 เทียบราคาของ</button>
               <button type="button" data-prompt="เปิดเพลง Three Man Down ฝนตกไหม" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🎵 เปิดเพลง YouTube</button>
+              <button type="button" data-prompt="ตอนนี้ฉันอยู่ที่ไหน อากาศเป็นไง" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">📍 ตำแหน่ง &amp; อากาศ</button>
             </div>
           </div>
         </div>
@@ -533,6 +538,7 @@
       ttsEnabled: true,
       listening: false,
       handsFreeMode: false,
+      location: (() => { try { return JSON.parse(localStorage.getItem("bosi_location") || "null"); } catch (_) { return null; } })(),
       isSpeaking: false,
       chatHistory: [],
       emotion: 'idle',
@@ -584,6 +590,8 @@
       chatInput: document.getElementById('chatInput'),
       micBtn: document.getElementById('micBtn'),
       clearChatBtn: document.getElementById('clearChatBtn'),
+      locationBtn: document.getElementById('locationBtn'),
+      locationLabel: document.getElementById('locationLabel'),
       ttsToggleBtn: document.getElementById('ttsToggleBtn'),
       ttsIcon: document.getElementById('ttsIcon'),
       ttsText: document.getElementById('ttsText'),
@@ -679,6 +687,8 @@
       });
     }
 
+    if (el.locationBtn) el.locationBtn.addEventListener("click", () => requestUserLocation());
+    updateLocationUi();
     renderSmartHome();
             addTrace('เชื่อมต่อกับ Bosi Python Backend + SQLite เรียบร้อยแล้ว');
           }
@@ -1618,10 +1628,91 @@
       window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(title + " " + suffix)}`, "_blank", "noopener");
     };
 
+    function updateLocationUi() {
+      if (!el.locationLabel) return;
+      el.locationLabel.textContent = state.location?.label ? state.location.label : "แชร์ตำแหน่ง";
+    }
+
+    window.requestUserLocation = function(retryMessage = null) {
+      if (!("geolocation" in navigator)) {
+        appendChat("bot", "เบราว์เซอร์นี้ไม่รองรับ GPS (Geolocation) ครับ");
+        return;
+      }
+      if (el.locationLabel) el.locationLabel.textContent = "กำลังหาพิกัด...";
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          let locObj = { lat, lon, label: `${lat.toFixed(4)}, ${lon.toFixed(4)}` };
+          if (state.backendOnline) {
+            try {
+              const rev = await apiFetch("/api/location/reverse", {
+                method: "POST",
+                body: JSON.stringify({ lat, lon })
+              });
+              if (rev && rev.label) locObj = rev;
+            } catch (_) {}
+          }
+          state.location = locObj;
+          localStorage.setItem("bosi_location", JSON.stringify(locObj));
+          updateLocationUi();
+          addTrace(`อัปเดตตำแหน่งปัจจุบัน: ${locObj.label}`);
+          if (retryMessage) {
+            await handleUserMessage(retryMessage);
+          } else {
+            const wx = locObj.weather ? ` (${locObj.weather.icon} ${locObj.weather.description} ${locObj.weather.tempC}°C)` : "";
+            const ap = locObj.nearestAirport ? ` • สนามบินใกล้สุด: ${locObj.nearestAirport.code}` : "";
+            setRobotEmotion("happy", `รู้ตำแหน่งแล้วครับ: ${locObj.label}`);
+            appendChat("bot", `📍 รู้ตำแหน่งปัจจุบันแล้วครับ! ตอนนี้อยู่ที่ **${locObj.label}**${wx}${ap}`);
+            renderLifestyle({ kind: "location", title: `📍 ตำแหน่งปัจจุบัน: ${locObj.label}`, subtitle: `พิกัด ${locObj.lat}, ${locObj.lon}`, location: locObj, weather: locObj.weather || null });
+          }
+        },
+        (err) => {
+          updateLocationUi();
+          appendChat("bot", "ไม่สามารถอ่านตำแหน่ง GPS ได้ครับ กรุณากดอนุญาตสิทธิ์ Location ที่แถบ URL ด้านบนแล้วลองกดปุ่ม 📍 แชร์ตำแหน่ง อีกครั้งนะ");
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    };
+
     function renderLifestyle(data) {
       if (!data || !el.lifestyleContent) return;
       switchTab("lifestyle");
       addTrace(`${data.title || "ไลฟ์สไตล์"} — พร้อมแสดงผล`);
+
+
+      if (data.kind === "location") {
+        const loc = data.location || {};
+        const wx = data.weather || null;
+        const ap = loc.nearestAirport || null;
+        el.lifestyleContent.innerHTML = `
+          <div class="space-y-3">
+            <div class="rounded-xl border border-[var(--primary)] bg-[var(--card)] p-4 space-y-2.5">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">${escapeHtml(data.title || "📍 ตำแหน่งปัจจุบัน")}</h2>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${escapeHtml(data.subtitle || "")}</p>
+                </div>
+                ${wx ? `<div class="text-right"><div class="text-lg font-bold">${wx.icon} ${wx.tempC}°C</div><div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(wx.description)}</div></div>` : ""}
+              </div>
+              ${wx ? `<div class="text-xs text-[var(--muted-foreground)]">ความชื้น ${wx.humidity}% • ความเร็วลม ${wx.windKmh} กม./ชม.</div>` : ""}
+              ${ap ? `<div class="text-xs">✈️ สนามบินใกล้ที่สุด: <strong>${escapeHtml(ap.code)} — ${escapeHtml(ap.city)}</strong> (~${ap.distanceKm} กม.) • ใช้เป็นต้นทางจองตั๋วอัตโนมัติ</div>` : ""}
+              <div class="flex flex-wrap gap-2 pt-1">
+                ${data.nearbyUrl ? `<a href="${escapeHtml(data.nearbyUrl)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">🗺️ เปิดดู ${escapeHtml(data.nearbyQuery || "ใกล้ฉัน")} บนแผนที่ ↗</a>` : ""}
+                <a href="${escapeHtml(loc.mapsUrl || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">📍 ดูพิกัดฉันบน Google Maps ↗</a>
+                <button type="button" onclick="requestUserLocation()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🔄 อัปเดต GPS</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="handleUserMessage('แนะนำร้านอร่อยใกล้ฉัน')" class="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🍜 ร้านอร่อยใกล้ฉัน</button>
+              <button type="button" onclick="handleUserMessage('หาคาเฟ่ใกล้ฉัน')" class="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">☕ คาเฟ่ใกล้ฉัน</button>
+              <button type="button" onclick="handleUserMessage('หาปั๊มน้ำมันใกล้ฉัน')" class="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">⛽ ปั๊มน้ำมันใกล้ฉัน</button>
+              <button type="button" onclick="handleUserMessage('อากาศวันนี้เป็นไง')" class="px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🌤️ เช็กอากาศ</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
 
       if (data.kind === "food") {
         const cards = (data.items || []).map(item => `
@@ -1822,7 +1913,8 @@
               message: text,
               history: state.chatHistory.slice(-10),
               gemini_api_key: state.geminiApiKey || null,
-              user_name: state.passengerName || null
+              user_name: state.passengerName || null,
+              location: state.location || null
             })
           });
           if (res) {
@@ -1844,6 +1936,12 @@
               state.passengerName = res.userName;
               localStorage.setItem("bosi_name", res.userName);
               addTrace(`อัปเดตชื่อผู้ใช้เป็น: ${res.userName}`);
+            }
+            if (res.action === "request_location") {
+              setRobotEmotion("listening", res.reply);
+              appendChat("bot", res.reply);
+              requestUserLocation(res.retryMessage || null);
+              return;
             }
             if (res.action === "lifestyle" && res.lifestyle) {
               renderLifestyle(res.lifestyle);
@@ -1924,7 +2022,7 @@
         setRobotEmotion('thinking', 'กำลังคิดคำตอบให้ครับ...');
         try {
           const memSummary = state.memories.map(m => `- ${m.text}`).join('\n');
-          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`, {
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

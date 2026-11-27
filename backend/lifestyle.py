@@ -205,10 +205,16 @@ FOOD_CATALOG: dict[str, list[dict[str, Any]]] = {
 }
 
 
-def recommend_food(query: str, gemini_fn: Callable[[str, str], str | None] | None = None) -> dict[str, Any]:
+def recommend_food(
+    query: str,
+    gemini_fn: Callable[[str, str], str | None] | None = None,
+    location: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     lower = query.lower()
     budget_match = re.search(r"(\d{2,4})\s*บาท|งบ\s*(\d{2,4})", lower)
     budget = int(budget_match.group(1) or budget_match.group(2)) if budget_match else None
+    loc_label = (location or {}).get("label") or ""
+    has_gps = bool(location and location.get("lat") is not None and location.get("lon") is not None)
 
     if any(k in lower for k in ["ญี่ปุ่น", "ซูชิ", "ราเมน", "แซลมอน", "sushi", "ramen"]):
         cat = "japanese"
@@ -221,34 +227,36 @@ def recommend_food(query: str, gemini_fn: Callable[[str, str], str | None] | Non
     else:
         cat = "general"
 
-    # Extract any specific dish or area name outside presets (e.g. "ก๋วยเตี๋ยวเรือแถวอารีย์", "คาเฟ่เชียงใหม่", "พิซซ่า")
+    # Extract any specific dish or area name outside presets
     custom_food = re.sub(
-        r"(ช่วย|Bosi|โบซี่|แนะนำร้านอาหาร|แนะนำอาหาร|แนะนำร้าน|หาร้านอาหาร|หาร้าน|อยากกิน|กินอะไรดี|กินไรดี|ราคาไม่แพง|ราคาถูก|ราคา|งบ\s*\d+\s*บาท?|ให้หน่อย|หน่อย|ที|ครับ|ค่ะ)",
+        r"(ช่วย|Bosi|โบซี่|แนะนำร้านอาหาร|แนะนำอาหาร|แนะนำร้าน|หาร้านอาหาร|หาร้าน|อยากกิน|กินอะไรดี|กินไรดี|ใกล้ฉัน|แถวนี้|ราคาไม่แพง|ราคาถูก|ราคา|งบ\s*\d+\s*บาท?|ให้หน่อย|หน่อย|ที|ครับ|ค่ะ)",
         " ",
         query,
         flags=re.I,
     )
     custom_food = re.sub(r"\s+", " ", custom_food).strip()
 
-    if cat == "general" and len(custom_food) >= 2:
+    if (cat == "general" and len(custom_food) >= 2) or (has_gps and any(k in lower for k in ["ใกล้ฉัน", "แถวนี้"])):
+        dish_label = custom_food if len(custom_food) >= 2 else "ร้านอาหารอร่อย"
+        area_text = loc_label or "ใกล้ตำแหน่งปัจจุบันของคุณ"
         price_hint = f"฿{max(50, budget - 60)} – ฿{budget}" if budget else "฿80 – ฿280"
         items = [
             {
-                "name": f"ร้าน{custom_food}เรตติ้งสูงสุดใกล้คุณ",
-                "menu": f"เมนูแนะนำ: {custom_food} สูตรเด็ดยอดนิยม",
+                "name": f"{dish_label} เรตติ้งสูงสุดใกล้ {area_text}",
+                "menu": f"ค้นหา {dish_label} ที่ใกล้พิกัดปัจจุบันที่สุด",
                 "priceRange": price_hint,
                 "avgPrice": budget or 160,
                 "rating": "4.7+ ★",
-                "area": "ใกล้คุณ / ค้นหาสดบน Google Maps",
-                "vibe": f"เปิดดูร้าน {custom_food} จริงพร้อมรีวิวและราคาเมนูบนแผนที่",
+                "area": area_text,
+                "vibe": "เปิดดูระยะทางจริง รีวิว และราคาเมนูบน Google Maps จากตำแหน่งคุณ",
             },
             {
-                "name": f"รวมร้าน {custom_food} เด็ดบน Wongnai",
-                "menu": f"รีวิว {custom_food} เจ้าดัง + เรตติ้งจากคนกินจริง",
+                "name": f"รวมร้าน {dish_label} ย่าน {area_text} บน Wongnai",
+                "menu": f"รีวิว {dish_label} จากคนกินจริงในย่านนี้",
                 "priceRange": price_hint,
                 "avgPrice": budget or 180,
                 "rating": "รีวิว Wongnai",
-                "area": "ทั่วไทย / ย่านที่คุณเลือก",
+                "area": area_text,
                 "vibe": "เปรียบเทียบราคาและรีวิวก่อนไปหรือสั่งเดลิเวอรี",
             },
         ]
@@ -257,8 +265,9 @@ def recommend_food(query: str, gemini_fn: Callable[[str, str], str | None] | Non
 
     # Enhance dynamically with Gemini if key is configured
     if gemini_fn:
+        loc_hint = f" แถว {loc_label}" if loc_label else ""
         prompt = (
-            f'แนะนำร้านอาหารในไทย 3 ร้านที่ตรงกับคำขอ: "{query}" '
+            f'แนะนำร้านอาหารจริงในไทย 3 ร้านที่ตรงกับคำขอ: "{query}"{loc_hint} '
             f'ตอบกลับเป็น JSON array เท่านั้น รูปแบบ: '
             f'[{{"name":"ชื่อร้าน","menu":"เมนูเด็ด","priceRange":"฿100 - ฿250","avgPrice":180,"rating":"4.7 ★","area":"ย่าน/สาขา","vibe":"จุดเด่นสั้นๆ"}}]'
         )
@@ -267,15 +276,18 @@ def recommend_food(query: str, gemini_fn: Callable[[str, str], str | None] | Non
             items = parsed[:4]
 
     for item in items:
-        search_q = custom_food if (cat == "general" and len(custom_food) >= 2 and "ร้าน" in item["name"] and "ใกล้คุณ" in item["name"]) else f"{item['name']} {item.get('area', '')}".strip()
-        q_enc = urllib.parse.quote(search_q)
-        item["mapsUrl"] = f"https://www.google.com/maps/search/?api=1&query={q_enc}"
-        item["wongnaiUrl"] = f"https://www.wongnai.com/businesses?q={urllib.parse.quote(custom_food or item['name'])}"
-        item["deliveryUrl"] = f"https://www.google.com/search?q={urllib.parse.quote((custom_food or item['name']) + ' สั่งเดลิเวอรี Grab LINE MAN')}"
+        search_term = custom_food if len(custom_food) >= 2 else item["name"]
+        if has_gps:
+            item["mapsUrl"] = f"https://www.google.com/maps/search/{urllib.parse.quote(search_term)}/@{location['lat']},{location['lon']},15z"
+        else:
+            q_enc = urllib.parse.quote(f"{search_term} {item.get('area', '')}".strip())
+            item["mapsUrl"] = f"https://www.google.com/maps/search/?api=1&query={q_enc}"
+        item["wongnaiUrl"] = f"https://www.wongnai.com/businesses?q={urllib.parse.quote(f'{search_term} {loc_label}'.strip())}"
+        item["deliveryUrl"] = f"https://www.google.com/search?q={urllib.parse.quote(f'{search_term} {loc_label} สั่งเดลิเวอรี Grab LINE MAN'.strip())}"
 
     return {
         "kind": "food",
-        "title": f"🍜 ร้านอาหารและราคา: {custom_food}" if (cat == "general" and len(custom_food) >= 2) else "🍜 ร้านอาหารและราคาที่ Bosi แนะนำ",
+        "title": f"🍜 ร้านอาหารและราคา: {custom_food or 'ใกล้คุณ'}" + (f" ({loc_label})" if loc_label else ""),
         "subtitle": f"คัดมาให้ตามคำขอ: \"{query}\"" + (f" (งบ ~฿{budget})" if budget else ""),
         "items": items,
     }

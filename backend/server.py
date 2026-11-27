@@ -37,6 +37,12 @@ class ChatRequest(BaseModel):
     history: list[dict[str, str]] = []
     gemini_api_key: str | None = None
     user_name: str | None = None
+    location: dict[str, Any] | None = None
+
+
+class LocationRequest(BaseModel):
+    lat: float
+    lon: float
 
 
 class ApproveRequest(BaseModel):
@@ -109,7 +115,17 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         history=req.history,
         gemini_api_key=req.gemini_api_key,
         user_name_override=req.user_name,
+        location=req.location,
     )
+
+
+@app.post("/api/location/reverse")
+def reverse_location(req: LocationRequest) -> dict[str, Any]:
+    from .location import fetch_weather, reverse_geocode
+
+    info = reverse_geocode(req.lat, req.lon)
+    info["weather"] = fetch_weather(req.lat, req.lon)
+    return info
 
 
 class GeminiTestRequest(BaseModel):

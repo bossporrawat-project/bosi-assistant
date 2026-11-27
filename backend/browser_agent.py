@@ -100,8 +100,11 @@ class BosiBrowserAgent:
                 return AIRPORT_CATALOG[key]
         return None
 
-    def parse_route(self, text: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    def parse_route(self, text: str, location: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         origin = AIRPORT_CATALOG["กรุงเทพ"]
+        if location and location.get("nearestAirport") and location["nearestAirport"].get("code"):
+            na = location["nearestAirport"]
+            origin = {"city": na.get("city", na["code"]), "code": na["code"], "airlines": ["Thai Airways", "Thai AirAsia"], "duration": "1 ชม. 15 น.", "basePrice": 1450}
         # Check explicit "จาก X ไป Y"
         m_route = re.search(r"จาก\s*([ก-๙a-zA-Z\s]+?)\s*ไป\s*([ก-๙a-zA-Z\s]+)", text)
         if m_route:
@@ -141,7 +144,7 @@ class BosiBrowserAgent:
                 }
 
         found_any = self._resolve_city(text)
-        if found_any and found_any["code"] != "BKK":
+        if found_any and found_any["code"] != origin["code"]:
             return origin, found_any
         return origin, AIRPORT_CATALOG["แวนคูเวอร์"]
 
@@ -190,9 +193,9 @@ class BosiBrowserAgent:
         except Exception:
             return None
 
-    async def search_flights(self, query: str) -> dict[str, Any]:
+    async def search_flights(self, query: str, location: dict[str, Any] | None = None) -> dict[str, Any]:
         prefs = self.store.get_preferences()
-        origin, dest = self.parse_route(query)
+        origin, dest = self.parse_route(query, location=location)
         travel_dt, date_label = self.parse_travel_date(query)
         date_iso = travel_dt.strftime("%Y-%m-%d")
         yymmdd = travel_dt.strftime("%y%m%d")

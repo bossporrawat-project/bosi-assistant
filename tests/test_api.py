@@ -132,6 +132,23 @@ class TestBosiBackend(unittest.TestCase):
         self.assertEqual(fd["lifestyle"]["kind"], "food")
         self.assertIn("ก๋วยเตี๋ยวเรือ", fd["lifestyle"]["title"])
 
+    def test_location_and_nearest_airport_integration(self) -> None:
+        from backend.location import find_nearest_airport
+
+        # Chiang Mai coordinates -> CNX nearest airport
+        ap = find_nearest_airport(18.7883, 98.9853)
+        self.assertEqual(ap["code"], "CNX")
+
+        # Asking where am I without GPS triggers request_location
+        ask = asyncio.run(self.brain.process_message("ตอนนี้ฉันอยู่ที่ไหน"))
+        self.assertEqual(ask["action"], "request_location")
+
+        # Flight booking with Chiang Mai GPS automatically uses CNX as origin!
+        cnx_loc = {"lat": 18.7883, "lon": 98.9853, "label": "เมืองเชียงใหม่, เชียงใหม่", "nearestAirport": ap}
+        fl = asyncio.run(self.brain.process_message("จองตั๋วไปโตเกียว", location=cnx_loc))
+        self.assertEqual(fl["draft"]["originCode"], "CNX")
+        self.assertEqual(fl["draft"]["destCode"], "NRT")
+
 
 if __name__ == "__main__":
     unittest.main()
