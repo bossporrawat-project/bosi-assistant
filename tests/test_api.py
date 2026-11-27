@@ -176,6 +176,30 @@ class TestBosiBackend(unittest.TestCase):
         self.assertEqual(switched["draft"]["destCode"], "NRT")
         self.assertEqual(switched["draft"]["dateIso"], "2026-12-25")
 
+    def test_favorite_song_and_artist_memory_playback(self) -> None:
+        # Save favorite song
+        m_song = asyncio.run(self.brain.process_message("จำไว้ว่าฉันชอบเพลง โต๊ะริม"))
+        self.assertEqual(m_song["action"], "memory_updated")
+        self.assertTrue(any(m["tag"] == "เพลงที่ชอบ" and "โต๊ะริม" in m["text"] for m in m_song["memories"]))
+
+        # Save favorite artist
+        m_art = asyncio.run(self.brain.process_message("ฉันชอบนักร้อง Jeff Satur"))
+        self.assertEqual(m_art["action"], "memory_updated")
+        self.assertTrue(any(m["tag"] == "นักร้องที่ชอบ" and "Jeff Satur" in m["text"] for m in m_art["memories"]))
+
+        # Play favorite song from memory
+        p_song = asyncio.run(self.brain.process_message("เปิดเพลงที่ชอบ"))
+        self.assertEqual(p_song["action"], "lifestyle")
+        self.assertEqual(p_song["lifestyle"]["kind"], "music")
+        self.assertIn("โต๊ะริม", p_song["lifestyle"]["query"])
+
+        # Find & play songs from favorite artist in memory
+        p_art = asyncio.run(self.brain.process_message("หาเพลงนักร้องที่ชอบ"))
+        self.assertEqual(p_art["action"], "lifestyle")
+        self.assertEqual(p_art["lifestyle"]["kind"], "music")
+        self.assertIn("Jeff Satur", p_art["lifestyle"]["query"])
+        self.assertTrue(bool(p_art["lifestyle"]["youtubeId"]))
+
 
 if __name__ == "__main__":
     unittest.main()

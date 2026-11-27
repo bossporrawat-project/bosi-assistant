@@ -253,11 +253,21 @@ class BosiBrain:
         gemini_api_key: str | None = None,
         user_name_override: str | None = None,
         location: dict[str, Any] | None = None,
+        client_memories: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         text = raw_text.strip()
         lower = text.lower()
         if user_name_override and user_name_override.strip():
             self.store.set_preference("user_name", user_name_override.strip())
+        # Sync any custom client_memories (e.g., favorite songs/artists) after Vercel cold starts
+        if client_memories:
+            existing_texts = {m["text"] for m in self.store.list_memories()}
+            for cm in client_memories:
+                ctext = str(cm.get("text") or "").strip()
+                ctag = str(cm.get("tag") or "กำหนดเอง")
+                if ctext and ctext not in existing_texts and not cm.get("locked"):
+                    self.store.add_memory(ctext, tag=ctag)
+                    existing_texts.add(ctext)
         prefs = self.store.get_preferences()
         user_name = prefs.get("user_name", settings.default_user_name)
 
@@ -405,18 +415,34 @@ class BosiBrain:
                     reply = f"📅 เปลี่ยนวันเช็กอินที่พักใน **{draft['city']}** เป็น **{draft['date']}** แล้วครับ! ลิงก์ Agoda / Booking.com อัปเดตเรียบร้อย"
                     return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
-        # 2. Save Memory
-        if any(k in lower for k in ["จำไว้", "ฉันชอบ", "ผมชอบ", "ไม่ชอบ"]):
+        # 2. Save Memory (skip when user is asking to PLAY/FIND a favorite song or artist!)
+        is_music_play_cmd = any(k in lower for k in ["เปิดเพลง", "ฟังเพลง", "เล่นเพลง", "หาเพลง"]) or bool(re.match(r"^play\s+", lower))
+        if not is_music_play_cmd and any(
+            k in lower for k in ["จำไว้", "ฉันชอบ", "ผมชอบ", "หนูชอบ", "เราชอบ", "ชอบเพลง", "ชอบนักร้อง", "ชอบศิลปิน", "ชอบวง", "นักร้องที่ชอบ", "ศิลปินที่ชอบ", "เพลงที่ชอบ", "ไม่ชอบ"]
+        ):
             if "หน้าต่าง" in lower:
                 self.store.set_preference("seat_preference", "window")
+                reply = f'จำไว้ให้เรียบร้อยแล้วครับ! ("{text}") คราวหน้าจองตั๋ว Bosi จะเลือกริมหน้าต่างให้ครับ'
             elif "ทางเดิน" in lower:
                 self.store.set_preference("seat_preference", "aisle")
+                reply = f'จำไว้ให้เรียบร้อยแล้วครับ! ("{text}") คราวหน้าจองตั๋ว Bosi จะเลือกริมทางเดินให้ครับ'
+            elif any(k in lower for k in ["นักร้อง", "ศิลปิน", "ชอบวง"]):
+                m_art = re.search(r"(?:ชอบนักร้อง|ชอบศิลปิน|ชอบวง|นักร้องที่ชอบ(?:คือ)?|ศิลปินที่ชอบ(?:คือ)?)\s*([^\n]+)", text)
+                art_name = re.sub(r"(นะ|นะครับ|นะคะ|ครับ|ค่ะ|มาก|ที่สุด|ด้วย)$", "", (m_art.group(1) if m_art else text)).strip(" \"'")
+                self.store.add_memory(f"ชอบนักร้อง {art_name}", tag="นักร้องที่ชอบ")
+                reply = f'🎤 จำไว้แล้วครับว่าคุณชอบนักร้อง **{art_name}**! ต่อไปลองสั่งว่า "หาเพลงนักร้องที่ชอบ" หรือ "เปิดเพลงนักร้องที่ชอบ" ได้เลยครับ'
+            elif "เพลง" in lower:
+                m_song = re.search(r"(?:ชอบเพลง|เพลงที่ชอบ(?:คือ)?)\s*([^\n]+)", text)
+                song_name = re.sub(r"(นะ|นะครับ|นะคะ|ครับ|ค่ะ|มาก|ที่สุด|ด้วย)$", "", (m_song.group(1) if m_song else text)).strip(" \"'")
+                self.store.add_memory(f"ชอบเพลง {song_name}", tag="เพลงที่ชอบ")
+                reply = f'🎵 จำไว้แล้วครับว่าคุณชอบเพลง **{song_name}**! ต่อไปแค่พูดว่า "เปิดเพลงที่ชอบ" เดี๋ยว Bosi เปิดให้เลยครับ'
             else:
                 clean_mem = re.sub(r"^จำไว้ว่า\s*", "", text)
                 self.store.add_memory(clean_mem, tag="ผู้ใช้สอน")
+                reply = f'จำไว้ให้เรียบร้อยแล้วครับ! ("{text}") คราวหน้าเวลา Bosi ช่วยจัดการอะไร จะยึดตามนี้ให้นะครับ'
             self.last_emotion = "happy"
             return {
-                "reply": f'จำไว้ให้เรียบร้อยแล้วครับ! ("{text}") คราวหน้าเวลา Bosi ช่วยจองอะไร จะยึดตามนี้ให้นะครับ',
+                "reply": reply,
                 "emotion": "happy",
                 "action": "memory_updated",
                 "memories": self.store.list_memories(),
@@ -465,13 +491,14 @@ class BosiBrain:
             else None
         )
 
-        # 5.1 Music Player (YouTube / YouTube Music / Spotify / Apple Music)
-        if any(k in lower for k in ["เปิดเพลง", "ฟังเพลง", "เล่นเพลง", "หาเพลง", "เพลงเศร้า", "เพลงชิล", "เพลงทำงาน", "spotify", "youtube music"]) or re.match(r"^play\s+", lower):
-            data = play_music(text)
+        # 5.1 Music Player (YouTube / YouTube Music / Spotify / Apple Music + Memory Favorites!)
+        if is_music_play_cmd or any(k in lower for k in ["เพลงเศร้า", "เพลงชิล", "เพลงทำงาน", "เพลงที่ชอบ", "นักร้องที่ชอบ", "ศิลปินที่ชอบ", "spotify", "youtube music"]):
+            data = play_music(text, memories=self.store.list_memories())
             self.last_emotion = "happy"
+            note = f"\n• {data['subtitle']}" if data.get("subtitle") else ""
             reply = (
-                f"🎵 เปิดเพลง **{data['query']}** บน YouTube ให้แล้วครับ!\n"
-                f"ฟังในจอฝั่งขวาได้เลย หรือกดสลับไปเปิดบน YouTube Music / Spotify / Apple Music ก็ได้ครับ"
+                f"🎵 เปิด **{data['query']}** ให้แล้วครับ!{note}\n"
+                f"กดเล่นในหน้านี้ได้เลย หรือกด ❤️ เพื่อจำเพลง/นักร้องที่ชอบไว้ในความจำได้ครับ"
             )
             return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
 

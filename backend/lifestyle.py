@@ -9,8 +9,19 @@ import urllib.request
 from typing import Any, Callable
 
 
+def _is_youtube_embeddable(vid: str) -> bool:
+    """Verify via YouTube oEmbed that the video allows embedding."""
+    try:
+        oembed = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={vid}&format=json"
+        req = urllib.request.Request(oembed, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
 def _fetch_youtube_video_id(search_query: str) -> str | None:
-    """Lookup the top matching YouTube videoId without requiring an API key."""
+    """Lookup the top publicly embeddable YouTube videoId without requiring an API key."""
     try:
         q = urllib.parse.quote(search_query)
         req = urllib.request.Request(
@@ -18,10 +29,12 @@ def _fetch_youtube_video_id(search_query: str) -> str | None:
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
         )
         html = urllib.request.urlopen(req, timeout=6).read().decode("utf-8", errors="ignore")
-        matches = re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', html)
-        for vid in matches:
-            if vid:
+        matches = list(dict.fromkeys(re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', html)))
+        for vid in matches[:5]:
+            if _is_youtube_embeddable(vid):
                 return vid
+        if matches:
+            return matches[0]
     except Exception:
         pass
     return None
@@ -726,32 +739,105 @@ MUSIC_MOODS: dict[str, dict[str, str]] = {
 }
 
 
-def play_music(query: str) -> dict[str, Any]:
+def _extract_music_favorites(memories: list[dict[str, Any]] | None) -> tuple[list[str], list[str]]:
+    """Extract favorite songs and favorite artists saved in Bosi's Memory."""
+    fav_songs: list[str] = []
+    fav_artists: list[str] = []
+    for m in memories or []:
+        tag = str(m.get("tag") or "")
+        txt = str(m.get("text") or "").strip()
+        if not txt:
+            continue
+        if tag == "เพลงที่ชอบ":
+            clean = re.sub(r"^(?:ชอบเพลง|เพลงที่ชอบ(?:คือ)?|จำไว้ว่าชอบเพลง)\s*", "", txt).strip(" \"'")
+            if clean:
+                fav_songs.append(clean)
+        elif tag == "นักร้องที่ชอบ":
+            clean = re.sub(r"^(?:ชอบนักร้อง|ชอบศิลปิน|ชอบวง|นักร้องที่ชอบ(?:คือ)?|ศิลปินที่ชอบ(?:คือ)?)\s*", "", txt).strip(" \"'")
+            if clean:
+                fav_artists.append(clean)
+        else:
+            ms = re.search(r"(?:ชอบเพลง|เพลงที่ชอบ(?:คือ)?)\s*([^\n]+)", txt)
+            if ms:
+                fav_songs.append(ms.group(1).strip(" \"'"))
+            ma = re.search(r"(?:ชอบนักร้อง|ชอบศิลปิน|ชอบวง|นักร้องที่ชอบ(?:คือ)?|ศิลปินที่ชอบ(?:คือ)?)\s*([^\n]+)", txt)
+            if ma:
+                fav_artists.append(ma.group(1).strip(" \"'"))
+    return fav_songs, fav_artists
+
+
+def play_music(query: str, memories: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    import random
+
     lower = query.lower()
-    # Extract requested song/artist after trigger verbs
-    m = re.search(r"(?:เปิดเพลง|ฟังเพลง|เล่นเพลง|หาเพลง|play)\s*(.+)", query, re.I)
-    song_req = m.group(1).strip() if m else query.strip()
-    song_req = re.sub(r"(ใน\s*youtube|ในยูทูป|ใน\s*spotify|บน\s*youtube|บนยูทูป|ให้หน่อย|หน่อย|ที|ด้วย|ครับ|ค่ะ|นะ)$", "", song_req, flags=re.I).strip()
+    fav_songs, fav_artists = _extract_music_favorites(memories)
 
+    wants_fav_artist = any(k in lower for k in ["นักร้องที่ชอบ", "ศิลปินที่ชอบ", "วงที่ชอบ", "นักร้องที่จำ", "ศิลปินที่จำ"])
+    wants_fav_song = any(k in lower for k in ["เพลงที่ชอบ", "เพลงโปรด", "ที่ชอบที่ชอบ", "เพลงที่จำไว้", "เพลงที่ฉันชอบ", "เพลงที่ผมชอบ"])
+
+    used_memory_note = ""
     fallback_vid = "jfKfPfyJRdk"
-    search_term = song_req
-    label = song_req
+    track_limit = 5
 
-    if not song_req or any(w == song_req for w in ["ชิล", "ชิลๆ", "ทำงาน", "lofi", "สบายๆ", "ฟังสบาย"]):
-        preset = MUSIC_MOODS["chill"]
-        search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
-    elif song_req in ("เศร้า", "เศร้าๆ", "เหงา", "อกหัก"):
-        preset = MUSIC_MOODS["sad"]
-        search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
-    elif song_req in ("สนุก", "สนุกๆ", "อารมณ์ดี", "มันส์ๆ"):
-        preset = MUSIC_MOODS["happy"]
-        search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
-    elif song_req in ("โฟกัส", "อ่านหนังสือ"):
-        preset = MUSIC_MOODS["focus"]
-        search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
+    if wants_fav_artist:
+        if fav_artists:
+            chosen_artist = random.choice(fav_artists)
+            search_term = f"{chosen_artist} official mv"
+            label = f"เพลงของ {chosen_artist} (นักร้องที่ชอบ)"
+            itunes_query = chosen_artist
+            used_memory_note = f"ดึงจากความจำ: นักร้องที่คุณชอบคือ {chosen_artist}"
+            track_limit = 6
+        else:
+            search_term = "NONT TANONT โต๊ะริม official mv"
+            label = "ยังไม่ได้บันทึกนักร้องที่ชอบ — เปิดเพลงฮิตให้ก่อนครับ"
+            itunes_query = "NONT TANONT"
+            used_memory_note = "ยังไม่มีนักร้องที่ชอบในความจำ — ลองพิมพ์ว่า 'ฉันชอบนักร้อง Three Man Down' ได้เลย!"
+    elif wants_fav_song:
+        if fav_songs:
+            chosen_song = random.choice(fav_songs)
+            search_term = f"{chosen_song} official mv"
+            label = f"{chosen_song} (เพลงโปรดของคุณ)"
+            itunes_query = chosen_song
+            used_memory_note = f"ดึงจากความจำ: เพลงที่คุณชอบคือ {chosen_song}"
+        elif fav_artists:
+            chosen_artist = random.choice(fav_artists)
+            search_term = f"{chosen_artist} official mv"
+            label = f"เพลงของ {chosen_artist} (นักร้องที่ชอบ)"
+            itunes_query = chosen_artist
+            used_memory_note = f"ดึงจากความจำ: นักร้องที่คุณชอบคือ {chosen_artist}"
+            track_limit = 6
+        else:
+            search_term = "Three Man Down ฝนตกไหม official mv"
+            label = "ยังไม่ได้บันทึกเพลงที่ชอบ — เปิดเพลงฮิตให้ก่อนครับ"
+            itunes_query = "Three Man Down"
+            used_memory_note = "ยังไม่มีเพลงที่ชอบในความจำ — ลองพิมพ์ว่า 'ฉันชอบเพลง ฝนตกไหม' หรือกดปุ่ม ❤️ จำเพลงนี้ ได้เลย!"
+    else:
+        m = re.search(r"(?:เปิดเพลง|ฟังเพลง|เล่นเพลง|หาเพลง|play)\s*(.+)", query, re.I)
+        song_req = m.group(1).strip() if m else query.strip()
+        song_req = re.sub(r"(ใน\s*youtube|ในยูทูป|ใน\s*spotify|บน\s*youtube|บนยูทูป|ให้หน่อย|หน่อย|ที|ด้วย|ครับ|ค่ะ|นะ)$", "", song_req, flags=re.I).strip()
+        search_term = song_req
+        label = song_req
+        itunes_query = song_req
 
-    vid = _fetch_youtube_video_id(f"{search_term} official") or fallback_vid
-    itunes_tracks = _search_itunes(song_req or search_term, media="music", limit=3)
+        if not song_req or any(w in song_req for w in ["ชิล", "ทำงาน", "lofi", "สบายๆ", "ฟังสบาย"]):
+            preset = MUSIC_MOODS["chill"]
+            search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
+            itunes_query = "lofi chill"
+        elif song_req in ("เศร้า", "เศร้าๆ", "เหงา", "อกหัก"):
+            preset = MUSIC_MOODS["sad"]
+            search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
+            itunes_query = "Three Man Down ฝนตกไหม"
+        elif song_req in ("สนุก", "สนุกๆ", "อารมณ์ดี", "มันส์ๆ"):
+            preset = MUSIC_MOODS["happy"]
+            search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
+            itunes_query = "NONT TANONT โต๊ะริม"
+        elif song_req in ("โฟกัส", "อ่านหนังสือ"):
+            preset = MUSIC_MOODS["focus"]
+            search_term, fallback_vid, label = preset["search"], preset["fallbackVid"], preset["label"]
+            itunes_query = "piano study"
+
+    vid = _fetch_youtube_video_id(search_term) or fallback_vid
+    itunes_tracks = _search_itunes(itunes_query, media="music", limit=track_limit)
     tracks = [
         {
             "title": t.get("trackName") or label,
@@ -762,12 +848,21 @@ def play_music(query: str) -> dict[str, Any]:
         for t in itunes_tracks
     ]
 
-    q_enc = urllib.parse.quote(song_req or label)
+    detected_song = tracks[0]["title"] if tracks else label
+    detected_artist = tracks[0]["artist"] if tracks else ""
+    preview_url = tracks[0].get("previewUrl") if tracks else None
+
+    q_enc = urllib.parse.quote(itunes_query or label)
     return {
         "kind": "music",
-        "title": f"🎵 กำลังเปิดเพลง: {label}",
-        "subtitle": "เล่นบน YouTube ได้ทันทีในหน้านี้ หรือสลับไปเปิดบนแอปเพลงโปรดของคุณ",
+        "title": f"🎵 กำลังเปิด: {label}",
+        "subtitle": used_memory_note or "เล่นบนหน้านี้ได้เลย หรือสลับไปเปิดบนแอปเพลงโปรดของคุณ",
         "query": label,
+        "detectedSong": detected_song,
+        "detectedArtist": detected_artist,
+        "previewUrl": preview_url,
+        "favoriteSongs": fav_songs,
+        "favoriteArtists": fav_artists,
         "youtubeId": vid,
         "tracks": tracks,
         "appLinks": {

@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>Bosi (โบซี่) — หุ่นยนต์ AI ตั้งโต๊ะ คุยภาษาไทย จองอัตโนมัติ &amp; เฝ้าบ้าน</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -546,12 +547,18 @@
       parcelInstruction: localStorage.getItem('bosi_parcel') || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ ขอบคุณครับ',
       geminiApiKey: localStorage.getItem('bosi_gemini_key') || '',
       seatPreference: localStorage.getItem('bosi_seat_pref') || 'aisle',
-      memories: [
-        { id: 'm1', text: 'ไม่ชอบที่นั่งตรงกลาง — ขอเลือกที่นั่งริมทางเดิน (Aisle) เสมอ', tag: 'การเดินทาง', locked: true },
-        { id: 'm2', text: 'ชอบเที่ยวบินช่วงเช้า และเน้นบินตรง (Nonstop)', tag: 'การเดินทาง' },
-        { id: 'm3', text: 'ถ้าไม่อยู่บ้าน ให้บอกคนส่งพัสดุฝากของไว้ที่ห้อง 4', tag: 'บ้าน' },
-        { id: 'm4', text: 'ต้นไม้ริมหน้าต่างต้องรดน้ำทุก 2 วัน และเปิดไฟปลูกต้นไม้ 4 ชม.', tag: 'ต้นไม้' }
-      ],
+      memories: (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem("bosi_memories") || "null");
+          if (Array.isArray(saved) && saved.length > 0) return saved;
+        } catch (_) {}
+        return [
+          { id: 'm1', text: 'ไม่ชอบที่นั่งตรงกลาง — ขอเลือกที่นั่งริมทางเดิน (Aisle) เสมอ', tag: 'การเดินทาง', locked: true },
+          { id: 'm2', text: 'ชอบเที่ยวบินช่วงเช้า และเน้นบินตรง (Nonstop)', tag: 'การเดินทาง' },
+          { id: 'm3', text: 'ถ้าไม่อยู่บ้าน ให้บอกคนส่งพัสดุฝากของไว้ที่ห้อง 4', tag: 'บ้าน' },
+          { id: 'm4', text: 'ต้นไม้ริมหน้าต่างต้องรดน้ำทุก 2 วัน และเปิดไฟปลูกต้นไม้ 4 ชม.', tag: 'ต้นไม้' }
+        ];
+      })(),
       pendingBooking: null,
       calendarEvents: [],
       awayMode: false,
@@ -663,7 +670,12 @@
             if (full.preferences?.user_name && full.preferences.user_name !== 'คุณ' && !localStorage.getItem('bosi_name')) state.passengerName = full.preferences.user_name;
             if (full.preferences?.seat_preference) state.seatPreference = full.preferences.seat_preference;
             if (full.preferences?.parcel_instruction) state.parcelInstruction = full.preferences.parcel_instruction;
-            if (Array.isArray(full.memories)) state.memories = full.memories;
+            if (Array.isArray(full.memories)) {
+              const existing = new Set(full.memories.map(m => m.text));
+              const localExtras = (state.memories || []).filter(m => !m.locked && !existing.has(m.text));
+              state.memories = [...full.memories, ...localExtras];
+              localStorage.setItem("bosi_memories", JSON.stringify(state.memories));
+            }
             if (Array.isArray(full.bookings)) state.calendarEvents = full.bookings;
             if (full.smarthome) applySmartHomeState(full.smarthome);
             renderMemories();
@@ -1553,6 +1565,7 @@
     // MEMORY & CALENDAR
     // =========================================================================
     function renderMemories() {
+      try { localStorage.setItem("bosi_memories", JSON.stringify(state.memories)); } catch (_) {}
       el.memoryCount.textContent = state.memories.length;
       document.querySelectorAll('.seat-pref-btn').forEach(btn => {
         const active = btn.dataset.seatpref === state.seatPreference;
@@ -1692,14 +1705,27 @@
     // =========================================================================
     // LIFESTYLE & MEDIA RENDERER (FOOD / MOVIES / SHOPPING / MUSIC)
     // =========================================================================
-    window.playYoutubeByTitle = async function(title, suffix = "official trailer") {
+    function buildYoutubeIframe(vid, title) {
+      const originParam = (window.location.origin && window.location.origin.startsWith("http"))
+        ? `&origin=${encodeURIComponent(window.location.origin)}`
+        : "";
+      return `<iframe class="w-full h-56 sm:h-64 rounded-xl border border-[var(--border)] bg-black" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?playsinline=1&rel=0&modestbranding=1${originParam}" title="${escapeHtml(title)}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+    }
+
+    window.playYoutubeByTitle = async function(title, suffix = "official trailer", previewUrl = "") {
       const playerBox = document.getElementById("bosiYoutubePlayerBox");
+      const audioBox = document.getElementById("bosiAudioPreviewBox");
       const nowPlaying = document.getElementById("bosiNowPlayingTitle");
       if (nowPlaying) nowPlaying.textContent = `กำลังค้นหาและเปิด: ${title}...`;
+      if (audioBox) {
+        audioBox.innerHTML = previewUrl
+          ? `<div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-2.5 space-y-1"><div class="text-xs text-[var(--muted-foreground)]">🎧 ตัวอย่างเสียงเล่นตรงในหน้านี้ทันที (${escapeHtml(title)})</div><audio controls autoplay class="w-full h-9" src="${escapeHtml(previewUrl)}"></audio></div>`
+          : "";
+      }
       try {
         const res = await apiFetch(`/api/youtube/lookup?q=${encodeURIComponent(title + " " + suffix)}`);
         if (res && res.youtubeId && playerBox) {
-          playerBox.innerHTML = `<iframe class="w-full h-56 sm:h-64 rounded-xl border border-[var(--border)]" src="https://www.youtube.com/embed/${encodeURIComponent(res.youtubeId)}?autoplay=1&rel=0" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+          playerBox.innerHTML = buildYoutubeIframe(res.youtubeId, title);
           if (nowPlaying) nowPlaying.textContent = `▶ กำลังเล่น: ${title}`;
           addTrace(`เปิดเล่นบน YouTube: ${title}`);
           return;
@@ -1707,6 +1733,12 @@
       } catch (_) {}
       if (nowPlaying) nowPlaying.textContent = `เปิดค้นหา YouTube: ${title}`;
       window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(title + " " + suffix)}`, "_blank", "noopener");
+    };
+
+    window.saveFavoriteMusic = function(kind, name) {
+      if (!name) return;
+      const prompt = kind === "artist" ? `จำไว้ว่าฉันชอบนักร้อง ${name}` : `จำไว้ว่าฉันชอบเพลง ${name}`;
+      handleUserMessage(prompt);
     };
 
     function updateLocationUi() {
@@ -1837,7 +1869,7 @@
 
       if (data.kind === "movie") {
         const ytBox = data.activeYoutubeId
-          ? `<iframe class="w-full h-56 sm:h-64 rounded-xl border border-[var(--border)]" src="https://www.youtube.com/embed/${encodeURIComponent(data.activeYoutubeId)}?autoplay=1&rel=0" title="${escapeHtml(data.activeTitle || "Movie")}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`
+          ? buildYoutubeIframe(data.activeYoutubeId, data.activeTitle || "Movie")
           : `<div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-6 text-center text-xs text-[var(--muted-foreground)]">กดปุ่ม ▶ เล่นตัวอย่าง หรือเลือกเปิดดูบนแพลตฟอร์มสตรีมมิงด้านล่าง</div>`;
 
         const cards = (data.items || []).map(m => {
@@ -1937,33 +1969,49 @@
 
       if (data.kind === "music") {
         const links = data.appLinks || {};
-        const ytEmbed = data.youtubeId
-          ? `<iframe class="w-full h-56 sm:h-64 rounded-xl border border-[var(--border)]" src="https://www.youtube.com/embed/${encodeURIComponent(data.youtubeId)}?autoplay=1&rel=0" title="${escapeHtml(data.query || "Music")}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`
+        const ytEmbed = data.youtubeId ? buildYoutubeIframe(data.youtubeId, data.query || "Music") : "";
+        const safeSong = escapeHtml(data.detectedSong || data.query || "").replace(/'/g, "");
+        const safeArtist = escapeHtml(data.detectedArtist || "").replace(/'/g, "");
+        const audioHtml = data.previewUrl
+          ? `<div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-2.5 space-y-1"><div class="text-xs text-[var(--muted-foreground)]">🎧 เล่นเสียงตรงในหน้านี้ทันที (${escapeHtml(data.detectedSong || data.query)})</div><audio controls class="w-full h-9" src="${escapeHtml(data.previewUrl)}"></audio></div>`
           : "";
 
         const tracksHtml = (data.tracks || []).map(t => {
           const safeQ = escapeHtml(`${t.title} ${t.artist}`).replace(/'/g, "");
+          const safeArtOnly = escapeHtml(t.artist || "").replace(/'/g, "");
+          const safeTitleOnly = escapeHtml(t.title || "").replace(/'/g, "");
+          const safePrev = escapeHtml(t.previewUrl || "").replace(/'/g, "");
           return `
-            <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-3 flex items-center justify-between gap-3">
-              <div class="flex items-center gap-3 min-w-0">
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-3 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-3 min-w-0 flex-1">
                 ${t.artwork ? `<img src="${escapeHtml(t.artwork)}" alt="" class="w-10 h-10 rounded-lg object-cover shrink-0" />` : `<div class="w-10 h-10 rounded-lg bg-[var(--secondary)] flex items-center justify-center shrink-0">🎵</div>`}
                 <div class="min-w-0">
                   <div class="text-xs font-semibold truncate">${escapeHtml(t.title)}</div>
                   <div class="text-xs text-[var(--muted-foreground)] truncate">${escapeHtml(t.artist)}</div>
                 </div>
               </div>
-              <button type="button" onclick="playYoutubeByTitle('${safeQ}', 'official mv')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">▶ เล่นเพลงนี้</button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="saveFavoriteMusic('song', '${safeTitleOnly} ${safeArtOnly}')" title="จำเพลงนี้เป็นเพลงที่ชอบ" class="px-2 py-1.5 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85 cursor-pointer">❤️</button>
+                <button type="button" onclick="playYoutubeByTitle('${safeQ}', 'official mv', '${safePrev}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">▶ เล่นเพลงนี้</button>
+              </div>
             </div>
           `;
         }).join("");
 
         el.lifestyleContent.innerHTML = `
           <div class="space-y-3">
-            <div>
-              <h2 id="bosiNowPlayingTitle" class="text-sm font-semibold">${escapeHtml(data.title)}</h2>
-              <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(data.subtitle || "")}</p>
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 id="bosiNowPlayingTitle" class="text-sm font-semibold">${escapeHtml(data.title)}</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(data.subtitle || "")}</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                ${safeSong ? `<button type="button" onclick="saveFavoriteMusic('song', '${safeSong}${safeArtist ? " " + safeArtist : ""}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85 cursor-pointer">❤️ จำเพลงนี้</button>` : ""}
+                ${safeArtist ? `<button type="button" onclick="saveFavoriteMusic('artist', '${safeArtist}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)] hover:opacity-85 cursor-pointer">🎤 จำนักร้อง ${escapeHtml(data.detectedArtist)}</button>` : ""}
+              </div>
             </div>
             <div id="bosiYoutubePlayerBox">${ytEmbed}</div>
+            <div id="bosiAudioPreviewBox">${audioHtml}</div>
             <div class="flex flex-wrap gap-2">
               <a href="${escapeHtml(links.youtube || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">▶ เปิดใน YouTube ↗</a>
               <a href="${escapeHtml(links.ytmusic || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🎵 YouTube Music ↗</a>
@@ -1971,10 +2019,11 @@
               <a href="${escapeHtml(links.apple || "#")}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">🍎 Apple Music ↗</a>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
+              <button type="button" onclick="handleUserMessage('เปิดเพลงที่ชอบ')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--secondary)] border border-[var(--primary)] cursor-pointer">❤️ เปิดเพลงที่ชอบ</button>
+              <button type="button" onclick="handleUserMessage('หาเพลงนักร้องที่ชอบ')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--secondary)] border border-[var(--primary)] cursor-pointer">🎤 เพลงนักร้องที่ชอบ</button>
               <button type="button" onclick="handleUserMessage('เปิดเพลงชิลๆ ทำงาน')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🎧 Lofi ทำงาน</button>
               <button type="button" onclick="handleUserMessage('เปิดเพลงเศร้าๆ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🌧️ เพลงเศร้า</button>
               <button type="button" onclick="handleUserMessage('เปิดเพลงสนุกๆ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">✨ เพลงสนุก</button>
-              <button type="button" onclick="handleUserMessage('เปิดเพลงโฟกัสอ่านหนังสือ')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🎹 โฟกัส</button>
             </div>
             ${tracksHtml ? `<div class="space-y-2 pt-1">${tracksHtml}</div>` : ""}
           </div>
@@ -2002,7 +2051,8 @@
               gemini_api_key: state.geminiApiKey || null,
               user_name: state.passengerName || null,
               location: state.location || null,
-              pending_booking: state.pendingBooking || null
+              pending_booking: state.pendingBooking || null,
+              client_memories: state.memories || []
             })
           });
           if (res) {

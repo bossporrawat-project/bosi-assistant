@@ -39,6 +39,7 @@ class ChatRequest(BaseModel):
     user_name: str | None = None
     location: dict[str, Any] | None = None
     pending_booking: dict[str, Any] | None = None
+    client_memories: list[dict[str, Any]] | None = None
 
 
 class LocationRequest(BaseModel):
@@ -120,6 +121,7 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         gemini_api_key=req.gemini_api_key,
         user_name_override=req.user_name,
         location=req.location,
+        client_memories=req.client_memories,
     )
 
 
