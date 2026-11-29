@@ -266,6 +266,8 @@
               <button type="button" data-prompt="แนะนำหนังตามมูดคลายเครียดหน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🎬 หนังตามมูด</button>
               <button type="button" data-prompt="หาซื้อหูฟังไร้สายเทียบราคาให้หน่อย" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🛒 เทียบราคาของ</button>
               <button type="button" data-prompt="เปิดเพลง Three Man Down ฝนตกไหม" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🎵 เปิดเพลง YouTube</button>
+              <button type="button" data-prompt="หาข้อมูล ดอยอินทนนท์ สูงเท่าไหร่" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">🔎 หาข้อมูลความรู้</button>
+              <button type="button" data-prompt="เช็กข่าวราคาทองวันนี้" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">📰 เช็กข่าว/ราคาทอง</button>
               <button type="button" data-prompt="ตอนนี้ฉันอยู่ที่ไหน อากาศเป็นไง" class="quick-btn px-2.5 py-1.5 rounded-lg text-xs bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-85 transition cursor-pointer">📍 ตำแหน่ง &amp; อากาศ</button>
             </div>
           </div>
@@ -288,7 +290,7 @@
               id="chatInput"
               type="text"
               autocomplete="off"
-              placeholder="พิมพ์หรือกดไมค์คุยกับ Bosi เช่น จองตั๋วไปโตเกียว..."
+              placeholder="พิมพ์หรือกดไมค์คุยกับ Bosi เช่น หาข้อมูล..., จองตั๋วไปโตเกียว..."
               class="flex-1 min-w-0 px-3 py-2 rounded-xl text-sm bg-[var(--card)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
             />
             <button type="submit" class="shrink-0 px-4 h-10 rounded-xl text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
@@ -305,7 +307,7 @@
             🌐 เบราว์เซอร์ AI
           </button>
           <button type="button" data-tab="lifestyle" class="tab-btn px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
-            ✨ อาหาร/หนัง/ช้อป/เพลง
+            ✨ ค้นข้อมูล/อาหาร/หนัง/ช้อป/เพลง
           </button>
           <button type="button" data-tab="smarthome" class="tab-btn px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
             🏠 เฝ้าบ้าน (Away Mode)
@@ -2138,6 +2140,70 @@
             ${tracksHtml ? `<div class="space-y-2 pt-1">${tracksHtml}</div>` : ""}
           </div>
         `;
+        return;
+      }
+
+      if (data.kind === "research") {
+        const ql = data.quickLinks || {};
+        const fx = data.fx || null;
+        const wikiCards = (data.wiki || []).map(w => `
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--content)] p-3.5 flex items-start gap-3">
+            ${w.thumbnail ? `<img src="${escapeHtml(w.thumbnail)}" alt="" class="w-16 h-16 rounded-lg object-cover border border-[var(--border)] shrink-0 bg-white" />` : ""}
+            <div class="space-y-1.5 min-w-0 flex-1">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-sm font-semibold">${escapeHtml(w.title)}</div>
+                <span class="px-2 py-0.5 rounded text-[11px] bg-[var(--secondary)] text-[var(--success)] font-medium">${escapeHtml(w.source || "Wikipedia")}</span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${escapeHtml(w.summary || "")}</p>
+              <div>
+                <a href="${escapeHtml(w.url || "#")}" target="_blank" rel="noopener" class="inline-block px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--card)] border border-[var(--border)] hover:opacity-85">📖 อ่านบทความเต็มบน Wikipedia ↗</a>
+              </div>
+            </div>
+          </div>
+        `).join("");
+
+        const newsCards = (data.news || []).map(n => `
+          <a href="${escapeHtml(n.url || "#")}" target="_blank" rel="noopener" class="block rounded-xl border border-[var(--border)] bg-[var(--content)] p-3 hover:border-[var(--primary)] transition space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded text-[11px] font-medium bg-[var(--secondary)] text-[var(--warning)]">📰 ${escapeHtml(n.publisher || "ข่าวล่าสุด")}</span>
+              <span class="text-[11px] text-[var(--muted-foreground)]">${escapeHtml(n.publishedAt || "")}</span>
+            </div>
+            <div class="text-xs font-semibold leading-snug">${escapeHtml(n.title)}</div>
+          </a>
+        `).join("");
+
+        el.lifestyleContent.innerHTML = `
+          <div class="space-y-3">
+            <div class="rounded-xl border border-[var(--primary)] bg-[var(--card)] p-4 space-y-2.5">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">${escapeHtml(data.title || "🔎 ผลการค้นหาข้อมูล")}</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">${escapeHtml(data.subtitle || "")}</p>
+                </div>
+                <span class="px-2 py-0.5 rounded text-xs font-semibold bg-[var(--secondary)] text-[var(--success)]">${data.isAiSummarized ? "✨ สรุปด้วย Gemini + ข้อมูลสด" : "🟢 ข้อมูลสดจากเว็บจริง"}</span>
+              </div>
+              <div class="text-xs leading-relaxed whitespace-pre-line bg-[var(--content)] border border-[var(--border)] rounded-xl p-3">${escapeHtml(data.summary || "")}</div>
+              ${fx ? `<div class="rounded-lg bg-[var(--secondary)] border border-[var(--border)] p-2.5 text-xs font-medium text-[var(--success)]">💱 ${fx.amount} ${escapeHtml(fx.base)} = <strong>฿${Number(fx.convertedThb).toLocaleString()} บาท</strong> (เรตสด 1 ${escapeHtml(fx.base)} = ${fx.rateToThb} THB)</div>` : ""}
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <a href="${escapeHtml(ql.google || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">🔍 ค้นต่อบน Google ↗</a>
+                <a href="${escapeHtml(ql.wikipedia || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">📚 Wikipedia ↗</a>
+                <a href="${escapeHtml(ql.googleNews || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">📰 Google News ↗</a>
+                <a href="${escapeHtml(ql.pantip || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">💬 Pantip ↗</a>
+                <a href="${escapeHtml(ql.youtube || "#")}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] border border-[var(--border)]">▶ YouTube ↗</a>
+              </div>
+            </div>
+            ${wikiCards ? `<div class="space-y-2"><div class="text-xs font-semibold text-[var(--muted-foreground)]">📚 ข้อมูลสารานุกรม (Wikipedia)</div>${wikiCards}</div>` : ""}
+            ${newsCards ? `<div class="space-y-2"><div class="text-xs font-semibold text-[var(--muted-foreground)]">📰 ข่าวและอัปเดตล่าสุด (Google News Thailand)</div>${newsCards}</div>` : ""}
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              <button type="button" onclick="handleUserMessage('หาข้อมูล ดอยอินทนนท์ สูงเท่าไหร่')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🏔️ ดอยอินทนนท์</button>
+              <button type="button" onclick="handleUserMessage('เช็กข่าวราคาทองวันนี้')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🪙 ราคาทองวันนี้</button>
+              <button type="button" onclick="handleUserMessage('100 ดอลลาร์ เท่ากับกี่บาท')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">💵 100 USD กี่บาท</button>
+              <button type="button" onclick="handleUserMessage('10000 เยน เท่ากับกี่บาท')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">💴 10,000 เยน กี่บาท</button>
+              <button type="button" onclick="handleUserMessage('หาข้อมูล ปัญญาประดิษฐ์ คืออะไร')" class="px-2.5 py-1 rounded-lg text-xs bg-[var(--secondary)] border border-[var(--border)] cursor-pointer">🤖 AI คืออะไร</button>
+            </div>
+          </div>
+        `;
+        return;
       }
     }
 

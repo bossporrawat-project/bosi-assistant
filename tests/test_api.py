@@ -260,6 +260,29 @@ class TestBosiBackend(unittest.TestCase):
         ha = self.smarthome.fetch_live_ha_devices("", "")
         self.assertFalse(ha["ok"])
 
+    def test_live_knowledge_news_and_currency_research(self) -> None:
+        # 1. Encyclopedia knowledge lookup (Wikipedia TH + Google News TH)
+        res1 = asyncio.run(self.brain.process_message("หาข้อมูล ดอยอินทนนท์ สูงเท่าไหร่"))
+        self.assertEqual(res1["action"], "lifestyle")
+        self.assertEqual(res1["lifestyle"]["kind"], "research")
+        self.assertTrue(res1["lifestyle"]["isLiveData"])
+        self.assertGreaterEqual(len(res1["lifestyle"]["wiki"]), 1)
+        self.assertIn("ดอยอินทนนท์", res1["lifestyle"]["summary"])
+
+        # 2. Live news lookup (Google News Thailand RSS)
+        res2 = asyncio.run(self.brain.process_message("เช็กข่าวราคาทองวันนี้"))
+        self.assertEqual(res2["action"], "lifestyle")
+        self.assertEqual(res2["lifestyle"]["kind"], "research")
+        self.assertGreaterEqual(len(res2["lifestyle"]["news"]), 1)
+
+        # 3. Live currency conversion to THB
+        res3 = asyncio.run(self.brain.process_message("100 ดอลลาร์ เท่ากับกี่บาท"))
+        self.assertEqual(res3["action"], "lifestyle")
+        self.assertEqual(res3["lifestyle"]["kind"], "research")
+        self.assertIsNotNone(res3["lifestyle"]["fx"])
+        self.assertEqual(res3["lifestyle"]["fx"]["base"], "USD")
+        self.assertGreater(res3["lifestyle"]["fx"]["convertedThb"], 1000)
+
 
 if __name__ == "__main__":
     unittest.main()

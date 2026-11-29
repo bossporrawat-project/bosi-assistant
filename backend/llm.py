@@ -14,6 +14,7 @@ from .config import settings
 from .lifestyle import compare_shopping, play_music, recommend_food, recommend_or_find_movie
 from .location import build_nearby_maps_url, fetch_weather, reverse_geocode
 from .memory import BosiMemoryStore
+from .research import search_knowledge
 from .smarthome import SmartHomeController
 
 BKK_TZ = timezone(timedelta(hours=7))
@@ -585,6 +586,34 @@ class BosiBrain:
                 },
             }
 
+        # 5.6 Live Knowledge, News, & Currency Research (Wikipedia + Google News TH + Live FX + Gemini RAG)
+        is_research_query = bool(
+            any(
+                k in lower
+                for k in [
+                    "หาข้อมูล", "ค้นหาข้อมูล", "ค้นข้อมูล", "สืบค้น", "เสิร์ช", "ค้นหา", "หาความรู้",
+                    "คืออะไร", "หมายถึงอะไร", "คือใคร", "เกิดเมื่อไหร่", "ประวัติ", "อยากรู้เรื่อง", "อยากรู้ว่า",
+                    "อธิบายเรื่อง", "สรุปเรื่อง", "สรุปข้อมูล", "ข่าว", "เช็กข่าว", "เช็คข่าว", "ราคาทอง",
+                    "ค่าเงิน", "อัตราแลกเปลี่ยน", "แลกเงิน", "กี่บาท", "เป็นเงินไทย",
+                    "สูงเท่าไหร่", "ลึกเท่าไหร่", "กว้างเท่าไหร่", "มีกี่", "ทำไมถึง",
+                ]
+            )
+            or re.search(r"^(?:search|google|wiki|wikipedia)\s+", lower)
+            or re.search(r"([\d,]+)\s*(?:ดอล|เยน|ยูโร|ปอนด์|หยวน|วอน|usd|jpy|eur|gbp|cny|krw)", lower)
+        )
+        if is_research_query:
+            data = search_knowledge(text, gemini_fn=gemini_fn)
+            self.last_emotion = "happy"
+            news_preview = ""
+            if data.get("news") and not data.get("isAiSummarized"):
+                top_n = data["news"][0]
+                news_preview = f"\n• 📰 ข่าวล่าสุด: **{top_n['title']}** ({top_n['publisher']})"
+            reply = (
+                f"{data['summary']}{news_preview}\n"
+                f"• ดูบทความเต็ม ข่าวล่าสุด และลิงก์ค้นหาต่อทางฝั่งขวาได้เลยครับ"
+            )
+            return {"reply": reply, "emotion": "happy", "action": "lifestyle", "lifestyle": data}
+
         # 6. Away Mode
         if any(k in lower for k in ["ไม่อยู่บ้าน", "เฝ้าบ้าน", "away mode", "เปิดโหมดเฝ้าบ้าน"]):
             m = re.search(r"(\d+)\s*วัน", text)
@@ -648,7 +677,17 @@ class BosiBrain:
             self.last_emotion = "happy"
             return {"reply": llm_reply, "emotion": "happy", "action": "chat"}
 
-        # 11. Built-in Natural Thai Conversational Engine
+        # 11. Built-in Natural Thai Conversational Engine + Automatic Live Knowledge Fallback
         reply, emotion = self._natural_thai_reply(text, lower, user_name)
+        if "โหมดคุยพื้นฐาน" in reply and len(text) >= 3:
+            res_data = search_knowledge(text, gemini_fn=gemini_fn)
+            if res_data.get("isLiveData"):
+                self.last_emotion = "happy"
+                return {
+                    "reply": f"{res_data['summary']}\n• ดูรายละเอียดและแหล่งอ้างอิงเพิ่มเติมทางฝั่งขวาได้เลยครับ",
+                    "emotion": "happy",
+                    "action": "lifestyle",
+                    "lifestyle": res_data,
+                }
         self.last_emotion = emotion
         return {"reply": reply, "emotion": emotion, "action": "chat"}
