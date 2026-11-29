@@ -213,20 +213,34 @@ def search_knowledge(
     gemini_fn: Callable[[str, str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Perform live multi-source research (Wikipedia TH/EN + Google News TH + Live FX + Gemini RAG summary)."""
+    lower_raw = raw_query.lower()
     topic = clean_research_query(raw_query)
     search_term = topic if len(topic) >= 2 else raw_query.strip()
+
+    is_news_focused = any(k in lower_raw for k in ["ข่าว", "วันนี้", "ล่าสุด", "ราคาทอง", "หุ้น", "หวย", "แผ่นดินไหว"])
 
     # 1. Check live currency exchange if relevant
     fx_info = _fetch_currency_rate(raw_query)
 
-    # 2. Fetch Thai Wikipedia first; supplement with English Wikipedia if needed
-    wiki_hits = _fetch_wikipedia(search_term, lang="th", limit=3)
-    if len(wiki_hits) < 2:
-        en_hits = _fetch_wikipedia(search_term, lang="en", limit=2)
-        seen_titles = {w["title"].lower() for w in wiki_hits}
-        for eh in en_hits:
-            if eh["title"].lower() not in seen_titles:
-                wiki_hits.append(eh)
+    # 2. Fetch Thai Wikipedia first; supplement with English Wikipedia if needed (skip noisy wiki on pure FX or pure news queries)
+    wiki_hits: list[dict[str, Any]] = []
+    if not fx_info:
+        wiki_topic = re.sub(r"(วันนี้|ล่าสุด|ตอนนี้)", "", search_term).strip() or search_term
+        raw_wiki = _fetch_wikipedia(wiki_topic, lang="th", limit=3)
+        if len(raw_wiki) < 2:
+            en_hits = _fetch_wikipedia(wiki_topic, lang="en", limit=2)
+            seen_titles = {w["title"].lower() for w in raw_wiki}
+            for eh in en_hits:
+                if eh["title"].lower() not in seen_titles:
+                    raw_wiki.append(eh)
+        # Keep only Wikipedia articles relevant to the core topic tokens
+        tokens = [t.lower() for t in re.split(r"\s+", wiki_topic) if len(t) >= 2]
+        for w in raw_wiki:
+            hay = f"{w['title']} {w['summary']}".lower()
+            if not tokens or any(tok in hay for tok in tokens):
+                if is_news_focused and not any(tok in w["title"].lower() for tok in tokens):
+                    continue
+                wiki_hits.append(w)
 
     # 3. Fetch live Thai news & real-time updates from Google News RSS
     news_hits = _fetch_google_news_th(search_term, limit=5)
@@ -236,15 +250,19 @@ def search_knowledge(
     thumbnail = ""
     if fx_info:
         primary_summary = fx_info["summary"]
-    if wiki_hits:
+    elif is_news_focused and news_hits:
+        top_news = "\n".join(f"• {n['title']} ({n['publisher']})" for n in news_hits[:3])
+        primary_summary = f"📰 **อัปเดตข่าวและข้อมูลล่าสุดเกี่ยวกับ \"{search_term}\"**:\n{top_news}"
+        if wiki_hits:
+            thumbnail = wiki_hits[0].get("thumbnail") or ""
+    elif wiki_hits:
         top_wiki = wiki_hits[0]
         thumbnail = top_wiki.get("thumbnail") or ""
         wiki_text = top_wiki["summary"]
         if len(wiki_text) > 420:
             wiki_text = wiki_text[:417].rstrip() + "..."
-        primary_summary = f"{primary_summary}\n\n📚 **{top_wiki['title']}**: {wiki_text}".strip() if primary_summary else f"📚 **{top_wiki['title']}**: {wiki_text}"
-
-    if not primary_summary and news_hits:
+        primary_summary = f"📚 **{top_wiki['title']}**: {wiki_text}"
+    elif news_hits:
         top_news = "\n".join(f"• {n['title']} ({n['publisher']})" for n in news_hits[:3])
         primary_summary = f"📰 **อัปเดตข่าวและข้อมูลล่าสุดเกี่ยวกับ \"{search_term}\"**:\n{top_news}"
 
