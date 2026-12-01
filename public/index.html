@@ -167,6 +167,10 @@
         <button id="themeToggleBtn" type="button" title="สลับโหมดมืด/สว่าง" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer">
           <span id="themeIcon">🌙</span>
         </button>
+        <button id="webllmQuickBtn" type="button" onclick="initBrowserWebLLM()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+          <span id="webllmQuickIcon">🧠</span>
+          <span id="webllmQuickText">เปิด AI ฟรีในเครื่อง</span>
+        </button>
         <button id="settingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition cursor-pointer">
           <span>⚙️</span>
           <span>ตั้งค่า</span>
@@ -502,16 +506,31 @@
 
         <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-medium">🦙 Ollama (AI ฟรีบนเครื่อง — ไม่เสียรายเดือน)</span>
+            <span class="font-medium">🧠 AI รันในเบราว์เซอร์ฟรี (WebLLM — ไม่ต้องลงโปรแกรม!)</span>
+            <button id="loadWebllmBtn" type="button" onclick="initBrowserWebLLM(true)" class="text-xs px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer">⚡ โหลด AI ลงเบราว์เซอร์</button>
+          </div>
+          <select id="webllmModelSelect" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
+            <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">Qwen 2.5 1.5B (~1 GB — ภาษาไทยเก่ง &amp; เร็ว แนะนำ!)</option>
+            <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">Qwen 2.5 0.5B (~380 MB — โหลดไวมาก เบาเครื่อง)</option>
+            <option value="Qwen2.5-3B-Instruct-q4f16_1-MLC">Qwen 2.5 3B (~1.9 GB — ฉลาดขึ้น ภาษาไทยลื่นมาก)</option>
+            <option value="gemma-2-2b-it-q4f16_1-MLC">Google Gemma 2 2B (~1.4 GB — จาก Google)</option>
+            <option value="Qwen3-1.7B-q4f16_1-MLC">Qwen 3 1.7B (~1.2 GB — รุ่นใหม่)</option>
+          </select>
+          <p id="webllmStatusText" class="text-[11px] text-[var(--muted-foreground)]">ทำงานบนการ์ดจอเครื่องคุณผ่าน WebGPU โหลดครั้งเดียวเก็บแคชไว้ใช้ฟรีไม่อั้นตลอดไป ไม่ต้องติดตั้ง Ollama หรือใช้คีย์!</p>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium">🦙 Ollama (AI ฟรีรันเป็นโปรแกรมบนคอม — ตามคลิป MilerDev)</span>
             <div class="flex items-center gap-2">
-              <button id="testOllamaBtn" type="button" class="text-xs px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer">🔄 ดึงโมเดล &amp; ทดสอบ</button>
+              <button id="testOllamaBtn" type="button" class="text-xs px-2 py-0.5 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold cursor-pointer">🔄 ดึงโมเดล &amp; ทดสอบ</button>
               <a href="https://ollama.com/download" target="_blank" rel="noopener" class="text-xs underline text-[var(--warning)]">โหลดฟรี ↗</a>
             </div>
           </div>
           <div class="space-y-1">
             <label for="aiProviderSelect" class="block text-[11px] text-[var(--muted-foreground)]">เลือกสมอง AI หลัก</label>
             <select id="aiProviderSelect" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
-              <option value="ollama">🦙 Ollama บนเครื่องก่อน (ฟรี 100% ไม่อั้น — แนะนำ)</option>
+              <option value="ollama">🧠 WebLLM ในเบราว์เซอร์ / 🦙 Ollama บนเครื่องก่อน (ฟรี 100%)</option>
               <option value="gemini">✨ Gemini API ก่อน (Cloud)</option>
             </select>
           </div>
@@ -606,6 +625,9 @@
       passengerName: localStorage.getItem('bosi_name') || 'คุณ',
       parcelInstruction: localStorage.getItem('bosi_parcel') || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ ขอบคุณครับ',
       aiProvider: localStorage.getItem('bosi_ai_provider') || 'ollama',
+      webllmModel: localStorage.getItem('bosi_webllm_model') || 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+      webllmReady: false,
+      webllmLoading: false,
       ollamaUrl: localStorage.getItem('bosi_ollama_url') || 'http://localhost:11434',
       ollamaModel: localStorage.getItem('bosi_ollama_model') || 'gemma3:4b',
       geminiApiKey: localStorage.getItem('bosi_gemini_key') || '',
@@ -2246,8 +2268,102 @@
     }
 
     // =========================================================================
-    // DIRECT BROWSER -> LOCAL OLLAMA CLIENT (WORKS EVEN ON VERCEL HTTPS!)
+    // IN-BROWSER LOCAL AI (WebLLM WebGPU — 100% FREE, ZERO INSTALL!)
+    // & DIRECT BROWSER -> LOCAL OLLAMA CLIENT
     // =========================================================================
+    window.__bosiWebLLMEngine = null;
+
+    function stripThinkTags(txt) {
+      return String(txt || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    }
+
+    function updateWebLLMUi(stateText, isReady, isError) {
+      const quickTxt = document.getElementById("webllmQuickText");
+      const quickIcon = document.getElementById("webllmQuickIcon");
+      const statusEl = document.getElementById("webllmStatusText");
+      if (quickTxt) quickTxt.textContent = stateText;
+      if (quickIcon) quickIcon.textContent = isReady ? "🟢" : (isError ? "⚠️" : "🧠");
+      if (statusEl) {
+        statusEl.textContent = stateText;
+        statusEl.className = "text-[11px] " + (isReady ? "text-[var(--success)] font-medium" : (isError ? "text-[var(--error)]" : "text-[var(--warning)]"));
+      }
+    }
+
+    window.initBrowserWebLLM = async function(fromSettings) {
+      if (state.webllmLoading) return;
+      const sel = document.getElementById("webllmModelSelect");
+      const chosenModel = (fromSettings && sel && sel.value) ? sel.value : (state.webllmModel || "Qwen2.5-1.5B-Instruct-q4f16_1-MLC");
+      state.webllmModel = chosenModel;
+      localStorage.setItem("bosi_webllm_model", chosenModel);
+
+      if (window.__bosiWebLLMEngine && state.webllmReady && !fromSettings) {
+        appendChat("bot", `🧠 สมอง AI ฟรีในเครื่อง (**${chosenModel.split("-q")[0]}**) เปิดใช้งานอยู่แล้วครับ คุยกับ Bosi ได้ทุกเรื่องฟรีไม่อั้นเลย!`);
+        return;
+      }
+
+      if (!navigator.gpu) {
+        const msg = "เบราว์เซอร์นี้ยังไม่รองรับ WebGPU — แนะนำเปิดด้วย Chrome / Edge เวอร์ชันล่าสุด หรือใช้ Ollama / Gemini ใน ⚙️ ตั้งค่า แทนครับ";
+        updateWebLLMUi("เบราว์เซอร์ไม่รองรับ WebGPU", false, true);
+        appendChat("bot", `⚠️ ${msg}`);
+        return;
+      }
+
+      state.webllmLoading = true;
+      state.webllmReady = false;
+      const shortName = chosenModel.split("-q")[0];
+      updateWebLLMUi(`กำลังโหลด ${shortName}...`, false, false);
+      setRobotEmotion("thinking", `กำลังโหลดสมอง AI ฟรี (${shortName}) ลงเครื่องคุณ...`);
+      addTrace(`เริ่มโหลด WebLLM (${chosenModel}) ลงแคชเบราว์เซอร์`);
+
+      try {
+        const webllm = await import("https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.85/+esm");
+        window.__bosiWebLLMEngine = await webllm.CreateMLCEngine(chosenModel, {
+          initProgressCallback: (report) => {
+            const pct = Math.round((report?.progress || 0) * 100);
+            const label = pct > 0 ? `กำลังโหลด AI... ${pct}%` : (report?.text ? report.text.slice(0, 32) : "กำลังเตรียม AI...");
+            updateWebLLMUi(label, false, false);
+            if (el.robotStatusText) el.robotStatusText.textContent = `🧠 ${label}`;
+          }
+        });
+        state.webllmReady = true;
+        state.webllmLoading = false;
+        updateWebLLMUi(`AI ฟรีพร้อม (${shortName})`, true, false);
+        setRobotEmotion("happy", `AI ฟรี (${shortName}) พร้อมคุยแล้วครับ!`);
+        addTrace(`โหลด WebLLM (${shortName}) สำเร็จ — รันบน GPU เครื่องคุณฟรี 100%`);
+        const readyMsg = `🧠 โหลดสมอง AI ฟรี (**${shortName}**) ลงเบราว์เซอร์เสร็จเรียบร้อยแล้วครับ!\nตอนนี้คุยกับ Bosi ได้ทุกเรื่องและสรุปข้อมูลสดได้ฟรี 100% บนเครื่องคุณเองโดยไม่ต้องติดตั้งโปรแกรมหรือเสียรายเดือนเลยครับ!`;
+        appendChat("bot", readyMsg);
+        speakThai("โหลดสมองเอไอฟรีลงเครื่องเสร็จเรียบร้อยแล้วครับ ตอนนี้คุยกับโบซี่ได้ทุกเรื่องฟรีไม่อั้นเลยครับ");
+      } catch (err) {
+        state.webllmLoading = false;
+        state.webllmReady = false;
+        const errMsg = err?.message ? String(err.message).slice(0, 120) : "ไม่สามารถโหลดโมเดล WebGPU ได้";
+        updateWebLLMUi("โหลด AI ไม่สำเร็จ (ลองรุ่น 0.5B)", false, true);
+        setRobotEmotion("idle", "โหลด WebLLM ไม่สำเร็จ");
+        appendChat("bot", `⚠️ โหลด AI ในเบราว์เซอร์ไม่สำเร็จ: ${errMsg}\nลองกด ⚙️ ตั้งค่า แล้วเลือกโมเดลรุ่นเล็ก **Qwen 2.5 0.5B (~380 MB)** หรือเชื่อม **Ollama** บนคอมได้เลยครับ`);
+      }
+    };
+
+    async function callBrowserWebLLM(userText, sysPrompt, historyArr) {
+      if (!window.__bosiWebLLMEngine || !state.webllmReady) return null;
+      const messages = [{ role: "system", content: sysPrompt }];
+      for (const turn of (historyArr || []).slice(-6)) {
+        const txt = (turn.text || "").trim();
+        if (txt) messages.push({ role: turn.role === "user" ? "user" : "assistant", content: txt });
+      }
+      messages.push({ role: "user", content: userText });
+      try {
+        const reply = await window.__bosiWebLLMEngine.chat.completions.create({
+          messages,
+          temperature: 0.7,
+          max_tokens: 260
+        });
+        const raw = reply?.choices?.[0]?.message?.content || "";
+        return stripThinkTags(raw) || null;
+      } catch (_) {
+        return null;
+      }
+    }
+
     function isLocalhostUrl(url) {
       return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?/i.test((url || "").trim());
     }
@@ -2274,7 +2390,7 @@
         clearTimeout(timer);
         if (!resp.ok) return null;
         const data = await resp.json();
-        const content = (data?.message?.content || data?.response || "").trim();
+        const content = stripThinkTags(data?.message?.content || data?.response || "");
         return content || null;
       } catch (_) {
         clearTimeout(timer);
@@ -2282,8 +2398,20 @@
       }
     }
 
+    async function runLocalBrowserAI(userText, sysPrompt, historyArr) {
+      if (state.webllmReady && window.__bosiWebLLMEngine) {
+        const ans = await callBrowserWebLLM(userText, sysPrompt, historyArr);
+        if (ans) return { text: ans, label: `🧠 WebLLM (${state.webllmModel.split("-q")[0]})` };
+      }
+      if (state.ollamaModel && isLocalhostUrl(state.ollamaUrl)) {
+        const ans = await callBrowserOllama(userText, sysPrompt, historyArr);
+        if (ans) return { text: ans, label: `🦙 Ollama (${state.ollamaModel})` };
+      }
+      return null;
+    }
+
     // =========================================================================
-    // MESSAGE HANDLER (BACKEND-FIRST WITH SEAMLESS LOCAL OLLAMA & FALLBACK)
+    // MESSAGE HANDLER (BACKEND-FIRST WITH SEAMLESS WEBLLM / OLLAMA & FALLBACK)
     // =========================================================================
     async function handleUserMessage(rawText) {
       const text = rawText.trim();
@@ -2293,7 +2421,7 @@
       // If connected to real Python Backend, delegate to /api/chat
       if (state.backendOnline) {
         try {
-          setRobotEmotion('thinking', state.aiProvider === 'ollama' ? `กำลังคิดด้วย Ollama (${state.ollamaModel})...` : 'กำลังคิดคำตอบ...');
+          setRobotEmotion('thinking', state.webllmReady ? `กำลังคิดด้วย AI ฟรีบนเครื่อง...` : (state.aiProvider === 'ollama' ? `กำลังคิดด้วย Ollama (${state.ollamaModel})...` : 'กำลังคิดคำตอบ...'));
           const res = await apiFetch('/api/chat', {
             method: 'POST',
             body: JSON.stringify({
@@ -2335,8 +2463,8 @@
               requestUserLocation(res.retryMessage || null);
               return;
             }
-            // Seamless direct browser -> local Ollama when running on Vercel HTTPS!
-            if (state.aiProvider !== 'gemini' && state.ollamaModel && isLocalhostUrl(state.ollamaUrl)) {
+            // Seamless in-browser WebLLM OR local Ollama when running on Vercel HTTPS!
+            if (state.aiProvider !== 'gemini' && (state.webllmReady || (state.ollamaModel && isLocalhostUrl(state.ollamaUrl)))) {
               if (res.action === "lifestyle" && res.lifestyle && res.lifestyle.kind === "research" && !res.lifestyle.isAiSummarized) {
                 const facts = [
                   res.lifestyle.fx ? res.lifestyle.fx.summary : "",
@@ -2344,26 +2472,26 @@
                   ...(res.lifestyle.news || []).slice(0, 4).map(n => `[ข่าวล่าสุด: ${n.publisher}] ${n.title}`)
                 ].filter(Boolean).join("\n");
                 if (facts) {
-                  const olSum = await callBrowserOllama(
+                  const localSum = await runLocalBrowserAI(
                     `คำถามผู้ใช้: ${text}\n\nข้อมูลสดที่ค้นเจอ:\n${facts}\n\nสรุปคำตอบภาษาไทยให้ชัดเจน กระชับ 2-4 ประโยค`,
                     "คุณคือ Bosi ผู้ช่วย AI ค้นหาข้อมูลจริง ตอบกระชับ ชัดเจน อิงตามข้อมูลสดที่ได้รับ",
                     []
                   );
-                  if (olSum) {
-                    res.lifestyle.summary = olSum;
+                  if (localSum) {
+                    res.lifestyle.summary = localSum.text;
                     res.lifestyle.isAiSummarized = true;
-                    res.lifestyle.subtitle = `สรุปข้อมูลสดด้วย 🦙 Ollama (${state.ollamaModel})`;
-                    res.reply = `${olSum}\n• ดูบทความเต็ม ข่าวล่าสุด และลิงก์ค้นหาต่อทางฝั่งขวาได้เลยครับ`;
-                    addTrace(`สรุปข้อมูลสดด้วย Ollama บนเครื่อง (${state.ollamaModel})`);
+                    res.lifestyle.subtitle = `สรุปข้อมูลสดด้วย ${localSum.label}`;
+                    res.reply = `${localSum.text}\n• ดูบทความเต็ม ข่าวล่าสุด และลิงก์ค้นหาต่อทางฝั่งขวาได้เลยครับ`;
+                    addTrace(`สรุปข้อมูลสดด้วย ${localSum.label}`);
                   }
                 }
               } else if (res.action === "chat" && res.usedLocalFallback) {
                 const defaultSys = res.sysPrompt || `คุณคือ Bosi (โบซี่) หุ่นยนต์ AI ตั้งโต๊ะ น่ารัก ขี้เล่น ตอบภาษาไทยสั้นกระชับ 1-3 ประโยค คุยกับ ${state.passengerName}`;
-                const olReply = await callBrowserOllama(text, defaultSys, state.chatHistory.slice(-8));
-                if (olReply) {
-                  res.reply = olReply;
+                const localReply = await runLocalBrowserAI(text, defaultSys, state.chatHistory.slice(-8));
+                if (localReply) {
+                  res.reply = localReply.text;
                   res.emotion = "happy";
-                  addTrace(`ตอบแชทด้วย 🦙 Ollama บนเครื่อง (${state.ollamaModel})`);
+                  addTrace(`ตอบแชทด้วย ${localReply.label}`);
                 }
               }
             }
@@ -2660,12 +2788,14 @@
       el.parcelDropInput.value = state.parcelInstruction;
       el.backendUrlInput.value = state.backendUrl;
       el.geminiKeyInput.value = state.geminiApiKey;
+      const wlMod = document.getElementById("webllmModelSelect");
       const aiProv = document.getElementById("aiProviderSelect");
       const olUrl = document.getElementById("ollamaUrlInput");
       const olMod = document.getElementById("ollamaModelInput");
       const dfTok = document.getElementById("duffelTokenInput");
       const haU = document.getElementById("haUrlInput");
       const haT = document.getElementById("haTokenInput");
+      if (wlMod) wlMod.value = state.webllmModel || "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
       if (aiProv) aiProv.value = state.aiProvider || "ollama";
       if (olUrl) olUrl.value = state.ollamaUrl || "http://localhost:11434";
       if (olMod) olMod.value = state.ollamaModel || "gemma3:4b";
@@ -2850,12 +2980,14 @@
       localStorage.setItem('bosi_parcel', state.parcelInstruction);
       localStorage.setItem('bosi_backend_url', state.backendUrl);
       localStorage.setItem('bosi_gemini_key', state.geminiApiKey);
+      const wlMod = document.getElementById("webllmModelSelect");
       const aiProv = document.getElementById("aiProviderSelect");
       const olUrl = document.getElementById("ollamaUrlInput");
       const olMod = document.getElementById("ollamaModelInput");
       const dfTok = document.getElementById("duffelTokenInput");
       const haU = document.getElementById("haUrlInput");
       const haT = document.getElementById("haTokenInput");
+      if (wlMod) { state.webllmModel = wlMod.value; localStorage.setItem("bosi_webllm_model", state.webllmModel); }
       if (aiProv) { state.aiProvider = aiProv.value; localStorage.setItem("bosi_ai_provider", state.aiProvider); }
       if (olUrl) { state.ollamaUrl = olUrl.value.trim() || "http://localhost:11434"; localStorage.setItem("bosi_ollama_url", state.ollamaUrl); }
       if (olMod) { state.ollamaModel = olMod.value.trim(); localStorage.setItem("bosi_ollama_model", state.ollamaModel); }
