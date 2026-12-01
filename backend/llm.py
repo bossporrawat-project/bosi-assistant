@@ -121,32 +121,104 @@ class BosiBrain:
 
         return None, last_err
 
+    def _is_unreachable_vercel_localhost(self, url: str) -> bool:
+        from .config import IS_VERCEL
+
+        if not IS_VERCEL:
+            return False
+        low = (url or "").lower()
+        return "localhost" in low or "127.0.0.1" in low or "0.0.0.0" in low
+
+    def probe_ollama(
+        self,
+        ollama_url_override: str | None = None,
+        ollama_model_override: str | None = None,
+    ) -> dict[str, Any]:
+        """Check connection to an Ollama server and list installed models via /api/tags."""
+        base_url = (ollama_url_override or "").strip().rstrip("/") or settings.ollama_url.rstrip("/")
+        if self._is_unreachable_vercel_localhost(base_url):
+            return {
+                "ok": False,
+                "error": "vercel_localhost",
+                "models": [],
+            }
+        try:
+            req = urllib.request.Request(f"{base_url}/api/tags", method="GET")
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            models = [m.get("name", "") for m in (data.get("models") or []) if m.get("name")]
+            selected = (ollama_model_override or "").strip() or settings.ollama_model or (models[0] if models else "")
+            return {
+                "ok": True,
+                "url": base_url,
+                "models": models,
+                "selectedModel": selected,
+                "status": f"เชื่อมต่อ Ollama สำเร็จ ({len(models)} โมเดล)",
+            }
+        except Exception as e:
+            return {"ok": False, "error": str(e), "models": []}
+
     def _call_ollama(
         self,
         user_text: str,
         system_context: str,
         history: list[dict[str, str]] | None = None,
+        ollama_url_override: str | None = None,
+        ollama_model_override: str | None = None,
     ) -> str | None:
-        if not settings.ollama_model:
+        base_url = (ollama_url_override or "").strip().rstrip("/") or settings.ollama_url.rstrip("/")
+        model = (ollama_model_override or "").strip() or settings.ollama_model
+        if not model or not base_url or self._is_unreachable_vercel_localhost(base_url):
             return None
-        url = f"{settings.ollama_url.rstrip('/')}/api/generate"
+
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_context}]
+        for turn in (history or [])[-8:]:
+            role = "user" if turn.get("role") == "user" else "assistant"
+            txt = (turn.get("text") or "").strip()
+            if txt:
+                messages.append({"role": role, "content": txt})
+        messages.append({"role": "user", "content": user_text})
+
+        # Modern Ollama /api/chat endpoint
+        chat_body = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": 0.7},
+        }
+        try:
+            req = urllib.request.Request(
+                f"{base_url}/api/chat",
+                data=json.dumps(chat_body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                msg = (data.get("message") or {}).get("content", "").strip()
+                if msg:
+                    return msg
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            pass
+
+        # Fallback to /api/generate for older Ollama versions
         hist_text = "\n".join(
             f"{'ผู้ใช้' if h.get('role') == 'user' else 'Bosi'}: {h.get('text', '')}"
             for h in (history or [])[-6:]
         )
         prompt = f"{system_context}\n\n{hist_text}\nผู้ใช้: {user_text}\nBosi:"
-        body = {"model": settings.ollama_model, "prompt": prompt, "stream": False}
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        gen_body = {"model": model, "prompt": prompt, "stream": False}
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                return data.get("response", "").strip() or None
-        except (urllib.error.URLError, ValueError):
+            req2 = urllib.request.Request(
+                f"{base_url}/api/generate",
+                data=json.dumps(gen_body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req2, timeout=25) as resp2:
+                data2 = json.loads(resp2.read().decode("utf-8"))
+                return data2.get("response", "").strip() or None
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             return None
 
     def _natural_thai_reply(self, text: str, lower: str, user_name: str) -> tuple[str, str]:
@@ -243,7 +315,7 @@ class BosiBrain:
 
         # Conversational catch-all (instead of robotic command list)
         return (
-            f"อ๋อ เข้าใจเลยครับที่พูดว่า \"{text}\" — ตอนนี้ Bosi กำลังทำงานในโหมดคุยพื้นฐานครับ ถ้าอยากให้ผมคุยได้ทุกเรื่องฉลาดเหมือนคนจริง สามารถใส่ **Gemini API Key ฟรี** ในปุ่ม ⚙️ ตั้งค่า มุมขวาบนได้เลยนะครับ (หรือจะลองสั่งจองตั๋ว/จองโรงแรม/เฝ้าบ้านตอนนี้ก็ได้เลย!)",
+            f"อ๋อ เข้าใจเลยครับที่พูดว่า \"{text}\" — ตอนนี้ Bosi กำลังทำงานในโหมดคุยพื้นฐานครับ ถ้าอยากให้ผมคุยได้ทุกเรื่องฟรีไม่อั้น เปิด **Ollama บนเครื่อง** (หรือใส่ Gemini API Key) ในปุ่ม ⚙️ ตั้งค่า มุมขวาบนได้เลยนะครับ!",
             "idle",
         )
 
@@ -252,6 +324,9 @@ class BosiBrain:
         raw_text: str,
         history: list[dict[str, str]] | None = None,
         gemini_api_key: str | None = None,
+        ollama_url: str | None = None,
+        ollama_model: str | None = None,
+        ai_provider: str | None = None,
         user_name_override: str | None = None,
         location: dict[str, Any] | None = None,
         client_memories: list[dict[str, Any]] | None = None,
@@ -496,12 +571,43 @@ class BosiBrain:
             )
             return {"reply": reply, "emotion": "idle", "action": "booking_draft", "draft": draft}
 
-        # Helper for optional Gemini-enhanced structured recommendations
-        gemini_fn = (
-            (lambda prompt, sys_msg: self._call_gemini(prompt, sys_msg, api_key_override=gemini_api_key))
-            if ((gemini_api_key or "").strip() or settings.gemini_api_key)
-            else None
+        # Unified AI helper: respects ai_provider ("ollama" primary by default, or "gemini")
+        provider = (ai_provider or settings.ai_provider or "ollama").strip().lower()
+        has_ollama = bool((ollama_model or "").strip() or settings.ollama_model) and not self._is_unreachable_vercel_localhost(
+            (ollama_url or "").strip() or settings.ollama_url
         )
+        has_gemini = bool((gemini_api_key or "").strip() or settings.gemini_api_key)
+
+        def _unified_llm(prompt: str, sys_msg: str) -> str | None:
+            if provider == "gemini":
+                return (
+                    (self._call_gemini(prompt, sys_msg, api_key_override=gemini_api_key) if has_gemini else None)
+                    or (
+                        self._call_ollama(
+                            prompt,
+                            sys_msg,
+                            ollama_url_override=ollama_url,
+                            ollama_model_override=ollama_model,
+                        )
+                        if has_ollama
+                        else None
+                    )
+                )
+            return (
+                (
+                    self._call_ollama(
+                        prompt,
+                        sys_msg,
+                        ollama_url_override=ollama_url,
+                        ollama_model_override=ollama_model,
+                    )
+                    if has_ollama
+                    else None
+                )
+                or (self._call_gemini(prompt, sys_msg, api_key_override=gemini_api_key) if has_gemini else None)
+            )
+
+        gemini_fn = _unified_llm if (has_ollama or has_gemini) else None
 
         # 5.1 Music Player (YouTube / YouTube Music / Spotify / Apple Music + Memory Favorites!)
         if is_music_play_cmd or any(k in lower for k in ["เพลงเศร้า", "เพลงชิล", "เพลงทำงาน", "เพลงที่ชอบ", "นักร้องที่ชอบ", "ศิลปินที่ชอบ", "spotify", "youtube music"]):
@@ -661,7 +767,7 @@ class BosiBrain:
             self.last_emotion = "happy"
             return {"reply": "เปิดปั๊มรดน้ำต้นไม้และไฟปลูกต้นไม้ให้แล้วครับ 🪴", "emotion": "happy", "action": "smarthome_update", "smarthome": self.smarthome.get_state()}
 
-        # 10. General Thai Chat via Gemini Free Tier (env OR user-provided key) or Ollama Local
+        # 10. General Thai Chat via Ollama (primary free local AI) or Gemini Free Tier
         mem_lines = "\n".join(f"- {m['text']}" for m in self.store.list_memories())
         loc_line = f"\nตำแหน่งปัจจุบันของ {user_name}: {location.get('label')} (พิกัด {location.get('lat')}, {location.get('lon')})" if has_gps else ""
         sys_prompt = (
@@ -669,13 +775,44 @@ class BosiBrain:
             f"ตอบเป็นภาษาไทยธรรมชาติ สั้นกระชับ 1-3 ประโยค เหมือนกำลังคุยโต้ตอบด้วยเสียงกับเจ้าของชื่อ {user_name}{loc_line}\n"
             f"ความจำเกี่ยวกับ {user_name}:\n{mem_lines}"
         )
-        llm_reply = (
-            self._call_gemini(text, sys_prompt, history=history, api_key_override=gemini_api_key)
-            or self._call_ollama(text, sys_prompt, history=history)
-        )
+        if provider == "gemini":
+            llm_reply = (
+                (self._call_gemini(text, sys_prompt, history=history, api_key_override=gemini_api_key) if has_gemini else None)
+                or (
+                    self._call_ollama(
+                        text,
+                        sys_prompt,
+                        history=history,
+                        ollama_url_override=ollama_url,
+                        ollama_model_override=ollama_model,
+                    )
+                    if has_ollama
+                    else None
+                )
+            )
+            used_engine = "gemini" if (llm_reply and has_gemini) else "ollama"
+        else:
+            ollama_ans = (
+                self._call_ollama(
+                    text,
+                    sys_prompt,
+                    history=history,
+                    ollama_url_override=ollama_url,
+                    ollama_model_override=ollama_model,
+                )
+                if has_ollama
+                else None
+            )
+            if ollama_ans:
+                llm_reply = ollama_ans
+                used_engine = "ollama"
+            else:
+                llm_reply = self._call_gemini(text, sys_prompt, history=history, api_key_override=gemini_api_key) if has_gemini else None
+                used_engine = "gemini"
+
         if llm_reply:
             self.last_emotion = "happy"
-            return {"reply": llm_reply, "emotion": "happy", "action": "chat"}
+            return {"reply": llm_reply, "emotion": "happy", "action": "chat", "aiEngine": used_engine}
 
         # 11. Built-in Natural Thai Conversational Engine + Automatic Live Knowledge Fallback
         reply, emotion = self._natural_thai_reply(text, lower, user_name)
@@ -688,6 +825,14 @@ class BosiBrain:
                     "emotion": "happy",
                     "action": "lifestyle",
                     "lifestyle": res_data,
+                    "usedLocalFallback": True,
+                    "sysPrompt": sys_prompt,
                 }
         self.last_emotion = emotion
-        return {"reply": reply, "emotion": emotion, "action": "chat"}
+        return {
+            "reply": reply,
+            "emotion": emotion,
+            "action": "chat",
+            "usedLocalFallback": True,
+            "sysPrompt": sys_prompt,
+        }

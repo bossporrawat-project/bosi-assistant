@@ -34,7 +34,10 @@ class Settings:
     default_user_name: str = os.getenv("BOSI_USER_NAME", "คุณ")
     db_path: Path = Path(os.getenv("BOSI_DB_PATH", str(DATA_DIR / "bosi.db")))
 
-    # Free LLM options: Gemini Free Tier or local Ollama
+    # Primary AI Provider: "ollama" (free local AI) | "gemini" (Google AI Studio)
+    ai_provider: str = os.getenv("BOSI_AI_PROVIDER", "ollama")
+
+    # Free LLM options: Ollama Local (primary) or Gemini Free Tier
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     ollama_url: str = os.getenv("OLLAMA_URL", "http://localhost:11434")

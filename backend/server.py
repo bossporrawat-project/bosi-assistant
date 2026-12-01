@@ -36,6 +36,9 @@ class ChatRequest(BaseModel):
     message: str
     history: list[dict[str, str]] = []
     gemini_api_key: str | None = None
+    ollama_url: str | None = None
+    ollama_model: str | None = None
+    ai_provider: str = "ollama"
     user_name: str | None = None
     location: dict[str, Any] | None = None
     pending_booking: dict[str, Any] | None = None
@@ -91,8 +94,10 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "assistant": settings.assistant_name,
+        "aiProvider": settings.ai_provider,
         "geminiConfigured": bool(settings.gemini_api_key),
         "ollamaConfigured": bool(settings.ollama_model),
+        "ollamaModel": settings.ollama_model,
         "homeAssistantConnected": smarthome.home_assistant_connected,
         "liveBrowserScrape": settings.browser_live_scrape,
     }
@@ -119,6 +124,9 @@ async def chat(req: ChatRequest) -> dict[str, Any]:
         req.message,
         history=req.history,
         gemini_api_key=req.gemini_api_key,
+        ollama_url=req.ollama_url,
+        ollama_model=req.ollama_model,
+        ai_provider=req.ai_provider,
         user_name_override=req.user_name,
         location=req.location,
         client_memories=req.client_memories,
@@ -136,6 +144,19 @@ def reverse_location(req: LocationRequest) -> dict[str, Any]:
 
 class GeminiTestRequest(BaseModel):
     gemini_api_key: str | None = None
+
+
+class OllamaTestRequest(BaseModel):
+    ollama_url: str | None = None
+    ollama_model: str | None = None
+
+
+@app.post("/api/test-ollama")
+def test_ollama(req: OllamaTestRequest) -> dict[str, Any]:
+    return brain.probe_ollama(
+        ollama_url_override=req.ollama_url,
+        ollama_model_override=req.ollama_model,
+    )
 
 
 @app.post("/api/test-gemini")

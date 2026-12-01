@@ -283,6 +283,57 @@ class TestBosiBackend(unittest.TestCase):
         self.assertEqual(res3["lifestyle"]["fx"]["base"], "USD")
         self.assertGreater(res3["lifestyle"]["fx"]["convertedThb"], 1000)
 
+    def test_ollama_primary_chat_and_probe(self) -> None:
+        import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class MockOllamaHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def do_GET(self):
+                if self.path == "/api/tags":
+                    body = json.dumps({"models": [{"name": "gemma3:4b"}, {"name": "qwen2.5:7b"}]}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                body = json.dumps({"message": {"role": "assistant", "content": "สวัสดีครับ ตอบจาก Ollama ฟรีบนเครื่องเลยครับ!"}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv = HTTPServer(("127.0.0.1", 0), MockOllamaHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            url = f"http://127.0.0.1:{port}"
+            probe = self.brain.probe_ollama(ollama_url_override=url, ollama_model_override="gemma3:4b")
+            self.assertTrue(probe["ok"])
+            self.assertIn("gemma3:4b", probe["models"])
+
+            chat_res = asyncio.run(
+                self.brain.process_message(
+                    "วันนี้เล่าเรื่องอวกาศให้ฟังหน่อย",
+                    ollama_url=url,
+                    ollama_model="gemma3:4b",
+                    ai_provider="ollama",
+                )
+            )
+            self.assertEqual(chat_res["action"], "chat")
+            self.assertEqual(chat_res["aiEngine"], "ollama")
+            self.assertIn("Ollama", chat_res["reply"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

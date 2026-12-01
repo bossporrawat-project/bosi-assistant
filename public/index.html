@@ -500,9 +500,44 @@
           <input id="backendUrlInput" type="text" placeholder="เช่น http://localhost:8000 (ปล่อยว่างเพื่อใช้โหมดเว็บอิสระ)" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
         </div>
 
-        <div class="space-y-1">
+        <div class="space-y-2 pt-2 border-t border-[var(--card-border)]">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium">🦙 Ollama (AI ฟรีบนเครื่อง — ไม่เสียรายเดือน)</span>
+            <div class="flex items-center gap-2">
+              <button id="testOllamaBtn" type="button" class="text-xs px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer">🔄 ดึงโมเดล &amp; ทดสอบ</button>
+              <a href="https://ollama.com/download" target="_blank" rel="noopener" class="text-xs underline text-[var(--warning)]">โหลดฟรี ↗</a>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <label for="aiProviderSelect" class="block text-[11px] text-[var(--muted-foreground)]">เลือกสมอง AI หลัก</label>
+            <select id="aiProviderSelect" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="ollama">🦙 Ollama บนเครื่องก่อน (ฟรี 100% ไม่อั้น — แนะนำ)</option>
+              <option value="gemini">✨ Gemini API ก่อน (Cloud)</option>
+            </select>
+          </div>
+          <input id="ollamaUrlInput" type="text" placeholder="Ollama URL (ค่าเริ่มต้น http://localhost:11434)" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="ollamaModelInput" type="text" placeholder="ชื่อโมเดล เช่น gemma3:4b" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]" />
+            <select id="ollamaModelPreset" class="w-full px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="">-- เลือกโมเดลแนะนำ --</option>
+              <option value="gemma3:4b">gemma3:4b (ภาษาไทยดี เร็ว)</option>
+              <option value="qwen2.5:7b">qwen2.5:7b (ฉลาด เก่งไทย)</option>
+              <option value="scb10x/typhoon2.1-gemma3-4b">typhoon2.1-gemma3-4b (ไทยโดยเฉพาะ)</option>
+              <option value="llama3.2:3b">llama3.2:3b (เบา เครื่องสเปกไม่สูง)</option>
+              <option value="deepseek-r1:8b">deepseek-r1:8b (คิดวิเคราะห์)</option>
+            </select>
+          </div>
+          <p class="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+            💡 ถ้าเปิดผ่านเว็บ Vercel ให้เปิดสิทธิ์เชื่อมต่อเครื่องตัวเองก่อนรัน Ollama:<br/>
+            Windows PowerShell: <code class="px-1 rounded bg-[var(--content)]">$env:OLLAMA_ORIGINS="*"; ollama serve</code><br/>
+            Mac/Linux: <code class="px-1 rounded bg-[var(--content)]">OLLAMA_ORIGINS=* ollama serve</code>
+          </p>
+          <p id="ollamaTestResult" class="hidden text-xs"></p>
+        </div>
+
+        <div class="space-y-1 pt-2 border-t border-[var(--card-border)]">
           <div class="flex items-center justify-between">
-            <label for="geminiKeyInput" class="block font-medium">Gemini API Key (ฟรี — คุยได้ทุกเรื่อง)</label>
+            <label for="geminiKeyInput" class="block font-medium">✨ Gemini API Key (ทางเลือกเสริมบน Cloud)</label>
             <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-xs underline text-[var(--warning)]">ขอคีย์ฟรีที่นี่ ↗</a>
           </div>
           <div class="flex items-center gap-2">
@@ -570,6 +605,9 @@
       emotion: 'idle',
       passengerName: localStorage.getItem('bosi_name') || 'คุณ',
       parcelInstruction: localStorage.getItem('bosi_parcel') || 'ฝากไว้ที่ห้อง 4 ได้เลยครับ ขอบคุณครับ',
+      aiProvider: localStorage.getItem('bosi_ai_provider') || 'ollama',
+      ollamaUrl: localStorage.getItem('bosi_ollama_url') || 'http://localhost:11434',
+      ollamaModel: localStorage.getItem('bosi_ollama_model') || 'gemma3:4b',
       geminiApiKey: localStorage.getItem('bosi_gemini_key') || '',
       duffelApiToken: localStorage.getItem('bosi_duffel_token') || '',
       haUrl: localStorage.getItem('bosi_ha_url') || '',
@@ -2208,7 +2246,44 @@
     }
 
     // =========================================================================
-    // MESSAGE HANDLER (BACKEND-FIRST WITH SEAMLESS LOCAL FALLBACK)
+    // DIRECT BROWSER -> LOCAL OLLAMA CLIENT (WORKS EVEN ON VERCEL HTTPS!)
+    // =========================================================================
+    function isLocalhostUrl(url) {
+      return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?/i.test((url || "").trim());
+    }
+
+    async function callBrowserOllama(userText, sysPrompt, historyArr) {
+      const base = (state.ollamaUrl || "http://localhost:11434").trim().replace(/\/+$/, "");
+      const model = (state.ollamaModel || "").trim();
+      if (!base || !model) return null;
+      const messages = [{ role: "system", content: sysPrompt }];
+      for (const turn of (historyArr || []).slice(-8)) {
+        const txt = (turn.text || "").trim();
+        if (txt) messages.push({ role: turn.role === "user" ? "user" : "assistant", content: txt });
+      }
+      messages.push({ role: "user", content: userText });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 30000);
+      try {
+        const resp = await fetch(`${base}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages, stream: false, options: { temperature: 0.7 } }),
+          signal: ctrl.signal
+        });
+        clearTimeout(timer);
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        const content = (data?.message?.content || data?.response || "").trim();
+        return content || null;
+      } catch (_) {
+        clearTimeout(timer);
+        return null;
+      }
+    }
+
+    // =========================================================================
+    // MESSAGE HANDLER (BACKEND-FIRST WITH SEAMLESS LOCAL OLLAMA & FALLBACK)
     // =========================================================================
     async function handleUserMessage(rawText) {
       const text = rawText.trim();
@@ -2218,13 +2293,16 @@
       // If connected to real Python Backend, delegate to /api/chat
       if (state.backendOnline) {
         try {
-          setRobotEmotion('thinking', 'กำลังคิดคำตอบ...');
+          setRobotEmotion('thinking', state.aiProvider === 'ollama' ? `กำลังคิดด้วย Ollama (${state.ollamaModel})...` : 'กำลังคิดคำตอบ...');
           const res = await apiFetch('/api/chat', {
             method: 'POST',
             body: JSON.stringify({
               message: text,
               history: state.chatHistory.slice(-10),
               gemini_api_key: state.geminiApiKey || null,
+              ollama_url: state.ollamaUrl || null,
+              ollama_model: state.ollamaModel || null,
+              ai_provider: state.aiProvider || 'ollama',
               user_name: state.passengerName || null,
               location: state.location || null,
               pending_booking: state.pendingBooking || null,
@@ -2257,11 +2335,44 @@
               requestUserLocation(res.retryMessage || null);
               return;
             }
+            // Seamless direct browser -> local Ollama when running on Vercel HTTPS!
+            if (state.aiProvider !== 'gemini' && state.ollamaModel && isLocalhostUrl(state.ollamaUrl)) {
+              if (res.action === "lifestyle" && res.lifestyle && res.lifestyle.kind === "research" && !res.lifestyle.isAiSummarized) {
+                const facts = [
+                  res.lifestyle.fx ? res.lifestyle.fx.summary : "",
+                  ...(res.lifestyle.wiki || []).slice(0, 2).map(w => `[Wikipedia: ${w.title}] ${w.summary}`),
+                  ...(res.lifestyle.news || []).slice(0, 4).map(n => `[ข่าวล่าสุด: ${n.publisher}] ${n.title}`)
+                ].filter(Boolean).join("\n");
+                if (facts) {
+                  const olSum = await callBrowserOllama(
+                    `คำถามผู้ใช้: ${text}\n\nข้อมูลสดที่ค้นเจอ:\n${facts}\n\nสรุปคำตอบภาษาไทยให้ชัดเจน กระชับ 2-4 ประโยค`,
+                    "คุณคือ Bosi ผู้ช่วย AI ค้นหาข้อมูลจริง ตอบกระชับ ชัดเจน อิงตามข้อมูลสดที่ได้รับ",
+                    []
+                  );
+                  if (olSum) {
+                    res.lifestyle.summary = olSum;
+                    res.lifestyle.isAiSummarized = true;
+                    res.lifestyle.subtitle = `สรุปข้อมูลสดด้วย 🦙 Ollama (${state.ollamaModel})`;
+                    res.reply = `${olSum}\n• ดูบทความเต็ม ข่าวล่าสุด และลิงก์ค้นหาต่อทางฝั่งขวาได้เลยครับ`;
+                    addTrace(`สรุปข้อมูลสดด้วย Ollama บนเครื่อง (${state.ollamaModel})`);
+                  }
+                }
+              } else if (res.action === "chat" && res.usedLocalFallback) {
+                const defaultSys = res.sysPrompt || `คุณคือ Bosi (โบซี่) หุ่นยนต์ AI ตั้งโต๊ะ น่ารัก ขี้เล่น ตอบภาษาไทยสั้นกระชับ 1-3 ประโยค คุยกับ ${state.passengerName}`;
+                const olReply = await callBrowserOllama(text, defaultSys, state.chatHistory.slice(-8));
+                if (olReply) {
+                  res.reply = olReply;
+                  res.emotion = "happy";
+                  addTrace(`ตอบแชทด้วย 🦙 Ollama บนเครื่อง (${state.ollamaModel})`);
+                }
+              }
+            }
             if (res.action === "lifestyle" && res.lifestyle) {
               renderLifestyle(res.lifestyle);
             }
             if (res.memories) { state.memories = res.memories; renderMemories(); }
             if (res.smarthome) { applySmartHomeState(res.smarthome); renderSmartHome(); switchTab('smarthome'); }
+            if (res.aiEngine === "ollama") addTrace(`ตอบแชทด้วย 🦙 Ollama (${state.ollamaModel})`);
             setRobotEmotion(res.emotion || 'idle', (res.reply || '').slice(0, 70));
             appendChat('bot', res.reply || 'เรียบร้อยครับ');
             await speakThai(res.reply || '');
@@ -2549,15 +2660,96 @@
       el.parcelDropInput.value = state.parcelInstruction;
       el.backendUrlInput.value = state.backendUrl;
       el.geminiKeyInput.value = state.geminiApiKey;
+      const aiProv = document.getElementById("aiProviderSelect");
+      const olUrl = document.getElementById("ollamaUrlInput");
+      const olMod = document.getElementById("ollamaModelInput");
       const dfTok = document.getElementById("duffelTokenInput");
       const haU = document.getElementById("haUrlInput");
       const haT = document.getElementById("haTokenInput");
+      if (aiProv) aiProv.value = state.aiProvider || "ollama";
+      if (olUrl) olUrl.value = state.ollamaUrl || "http://localhost:11434";
+      if (olMod) olMod.value = state.ollamaModel || "gemma3:4b";
       if (dfTok) dfTok.value = state.duffelApiToken;
       if (haU) haU.value = state.haUrl;
       if (haT) haT.value = state.haToken;
       el.settingsModal.classList.remove('hidden');
     });
     el.closeSettingsBtn.addEventListener('click', () => el.settingsModal.classList.add('hidden'));
+    const ollamaModelPreset = document.getElementById("ollamaModelPreset");
+    if (ollamaModelPreset) {
+      ollamaModelPreset.addEventListener("change", () => {
+        const olMod = document.getElementById("ollamaModelInput");
+        if (olMod && ollamaModelPreset.value) olMod.value = ollamaModelPreset.value;
+      });
+    }
+    const testOllamaBtn = document.getElementById("testOllamaBtn");
+    const ollamaTestResult = document.getElementById("ollamaTestResult");
+    if (testOllamaBtn && ollamaTestResult) {
+      testOllamaBtn.addEventListener("click", async () => {
+        const url = (document.getElementById("ollamaUrlInput")?.value || "http://localhost:11434").trim().replace(/\/+$/, "");
+        const olMod = document.getElementById("ollamaModelInput");
+        ollamaTestResult.classList.remove("hidden");
+        ollamaTestResult.className = "text-xs text-[var(--muted-foreground)]";
+        ollamaTestResult.textContent = `กำลังเชื่อมต่อ Ollama ที่ ${url}...`;
+
+        let models = [];
+        let ok = false;
+        let errText = "";
+
+        // 1. Try direct browser -> localhost Ollama first when URL is localhost
+        if (isLocalhostUrl(url)) {
+          try {
+            const r = await fetch(`${url}/api/tags`, { method: "GET" });
+            if (r.ok) {
+              const d = await r.json();
+              models = (d.models || []).map(m => m.name).filter(Boolean);
+              ok = true;
+            }
+          } catch (e) {
+            errText = "เชื่อมต่อ localhost:11434 ไม่ได้ — ตรวจว่าเปิด Ollama แล้ว และตั้ง OLLAMA_ORIGINS=* แล้วครับ";
+          }
+        }
+        // 2. Fallback to backend /api/test-ollama (for local backend or Cloudflare/ngrok tunnel URL)
+        if (!ok && state.backendOnline) {
+          try {
+            const res = await apiFetch("/api/test-ollama", {
+              method: "POST",
+              body: JSON.stringify({ ollama_url: url, ollama_model: olMod?.value?.trim() || null })
+            });
+            if (res && res.ok) {
+              models = res.models || [];
+              ok = true;
+            } else if (res?.error && res.error !== "vercel_localhost") {
+              errText = res.error;
+            }
+          } catch (_) {}
+        }
+
+        if (ok) {
+          state.ollamaUrl = url;
+          localStorage.setItem("bosi_ollama_url", url);
+          if (ollamaModelPreset && models.length > 0) {
+            ollamaModelPreset.innerHTML = `<option value="">-- โมเดลในเครื่องคุณ (${models.length}) --</option>` +
+              models.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+            if (olMod && (!olMod.value.trim() || !models.includes(olMod.value.trim()))) {
+              olMod.value = models[0];
+            }
+          }
+          if (olMod && olMod.value.trim()) {
+            state.ollamaModel = olMod.value.trim();
+            localStorage.setItem("bosi_ollama_model", state.ollamaModel);
+          }
+          ollamaTestResult.className = "text-xs text-[var(--success)] font-medium";
+          ollamaTestResult.textContent = models.length > 0
+            ? `✅ เชื่อมต่อ Ollama สำเร็จ! พบ ${models.length} โมเดล (${models.slice(0, 3).join(", ")})`
+            : "✅ เชื่อมต่อ Ollama สำเร็จ! แต่ยังไม่มีโมเดล — รันคำสั่ง: ollama pull gemma3:4b";
+          addTrace(`เชื่อมต่อ Ollama สำเร็จ (${models.length} โมเดล)`);
+        } else {
+          ollamaTestResult.className = "text-xs text-[var(--error)]";
+          ollamaTestResult.textContent = `❌ ${errText || "เชื่อมต่อ Ollama ไม่สำเร็จ — ตรวจสอบว่าเปิดโปรแกรม Ollama แล้ว"}`;
+        }
+      });
+    }
     const testDuffelBtn = document.getElementById("testDuffelBtn");
     const duffelTestResult = document.getElementById("duffelTestResult");
     if (testDuffelBtn && duffelTestResult) {
@@ -2658,9 +2850,15 @@
       localStorage.setItem('bosi_parcel', state.parcelInstruction);
       localStorage.setItem('bosi_backend_url', state.backendUrl);
       localStorage.setItem('bosi_gemini_key', state.geminiApiKey);
+      const aiProv = document.getElementById("aiProviderSelect");
+      const olUrl = document.getElementById("ollamaUrlInput");
+      const olMod = document.getElementById("ollamaModelInput");
       const dfTok = document.getElementById("duffelTokenInput");
       const haU = document.getElementById("haUrlInput");
       const haT = document.getElementById("haTokenInput");
+      if (aiProv) { state.aiProvider = aiProv.value; localStorage.setItem("bosi_ai_provider", state.aiProvider); }
+      if (olUrl) { state.ollamaUrl = olUrl.value.trim() || "http://localhost:11434"; localStorage.setItem("bosi_ollama_url", state.ollamaUrl); }
+      if (olMod) { state.ollamaModel = olMod.value.trim(); localStorage.setItem("bosi_ollama_model", state.ollamaModel); }
       if (dfTok) { state.duffelApiToken = dfTok.value.trim(); localStorage.setItem("bosi_duffel_token", state.duffelApiToken); }
       if (haU) { state.haUrl = haU.value.trim(); localStorage.setItem("bosi_ha_url", state.haUrl); }
       if (haT) { state.haToken = haT.value.trim(); localStorage.setItem("bosi_ha_token", state.haToken); }
